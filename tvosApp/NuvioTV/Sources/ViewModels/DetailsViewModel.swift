@@ -1154,6 +1154,22 @@ class DetailsViewModel: ObservableObject {
             bySeasonEp["\(video.season):\(video.episode)"] = video
         }
 
+        // Long-running anime (e.g. Detective Conan): the add-on splits them into many seasons, TMDB keeps
+        // one long season. Season/episode numbers then match only at the start, so the add-on episodes
+        // that find no TMDB number are paired with the left-over TMDB episodes by air date instead.
+        let existingRegular = existing.filter { $0.season > 0 }
+        let numberMatches = Set(tmdbVideos.map { "\($0.season):\($0.episode)" })
+        let unmatchedRegular = existingRegular.filter { !numberMatches.contains("\($0.season):\($0.episode)") }
+        let alignByDate = unmatchedRegular.count >= 3 && unmatchedRegular.count * 5 >= existingRegular.count
+        var dateMatches: [String: NuvioVideo] = [:]
+        if alignByDate {
+            let leftOverTmdb = tmdbVideos
+                .filter { $0.season > 0 && bySeasonEp["\($0.season):\($0.episode)"] == nil }
+                .sorted { ($0.season, $0.episode) < ($1.season, $1.episode) }
+            let source = unmatchedRegular.sorted { ($0.season, $0.episode) < ($1.season, $1.episode) }
+            dateMatches = alignByAirDate(source: source, tmdb: leftOverTmdb)
+        }
+
         var result: [NuvioVideo] = []
         for tmdb in tmdbVideos {
             let key = "\(tmdb.season):\(tmdb.episode)"
@@ -1180,18 +1196,70 @@ class DetailsViewModel: ObservableObject {
                     released: tmdb.released ?? ex.released,
                     rating: tmdb.rating ?? ex.rating
                 ))
-            } else {
+            } else if !alignByDate || tmdb.season == 0 {
+                // In air-date mode the TMDB numbering does not fit the add-on's seasons: its left-over
+                // episodes are used through dateMatches below, never added as extra episodes.
                 result.append(tmdb)
             }
         }
 
         for remaining in bySeasonEp.values {
-            result.append(remaining)
+            if let tmdb = dateMatches["\(remaining.season):\(remaining.episode)"] {
+                result.append(NuvioVideo(
+                    id: remaining.id,
+                    title: nonEmpty(tmdb.title).flatMap { $0.hasPrefix("Episode ") ? nil : $0 } ?? remaining.title,
+                    season: remaining.season,
+                    episode: remaining.episode,
+                    thumbnail: tmdb.thumbnail ?? remaining.thumbnail,
+                    overview: nonEmpty(tmdb.overview) ?? nonEmpty(remaining.overview),
+                    released: remaining.released ?? tmdb.released,
+                    rating: tmdb.rating ?? remaining.rating
+                ))
+            } else {
+                result.append(remaining)
+            }
         }
 
         return result.sorted {
             (seasonSortKey($0.season), $0.episode) < (seasonSortKey($1.season), $1.episode)
         }
+    }
+
+    /// Pairs two broadcast-ordered lists by air date; one day apart counts as the same day (time zones).
+    /// Keys are "season:episode" of the add-on episode.
+    static func alignByAirDate(source: [NuvioVideo], tmdb: [NuvioVideo]) -> [String: NuvioVideo] {
+        let left = source.compactMap { video in epochDay(video.released).map { (video, $0) } }
+        let right = tmdb.compactMap { video in epochDay(video.released).map { (video, $0) } }
+        var result: [String: NuvioVideo] = [:]
+        var i = 0
+        var j = 0
+        while i < left.count && j < right.count {
+            let diff = left[i].1 - right[j].1
+            if abs(diff) <= 1 {
+                result["\(left[i].0.season):\(left[i].0.episode)"] = right[j].0
+                i += 1
+                j += 1
+            } else if diff < 0 {
+                i += 1
+            } else {
+                j += 1
+            }
+        }
+        return result
+    }
+
+    /// Days since 1970-01-01 for "2011-02-26" or "2011-02-26T00:00:00.000Z".
+    static func epochDay(_ value: String?) -> Int? {
+        guard let value else { return nil }
+        let parts = value.trimmingCharacters(in: .whitespaces).prefix(10).split(separator: "-")
+        guard parts.count == 3, let y0 = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]),
+              (1...12).contains(m), (1...31).contains(d) else { return nil }
+        let y = m <= 2 ? y0 - 1 : y0
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yoe = y - era * 400
+        let doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        return era * 146097 + doe - 719468
     }
 
     private static func nonEmpty(_ value: String?) -> String? {
