@@ -425,6 +425,8 @@ enum LastStreamQualityStore {
     }
 
     static func save(metaId: String, stream: NuvioStream, profileId: String? = nil) {
+        // WatchParty: learn the provider/format of every stream that is started (SourcePreferences)
+        SourcePreferences.record(seriesKey: metaId, stream: stream, profileId: profileId)
         if SmartPlaybackSelector.isLowQualityOrTicketStream(stream) { return }
         var tags = StreamQualityTags.parse(stream: stream)
         if tags.resolution == 0 {

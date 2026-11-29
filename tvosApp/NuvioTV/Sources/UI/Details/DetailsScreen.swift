@@ -917,7 +917,8 @@ struct DetailsScreen: View {
                 shouldMatchSubtitles: smartSubtitleMatching,
                 includeDebrid: debrid.isEnabled || TorrentSettings.isEnabled(),
                 preferredTags: preferredTags,
-                cachedOnly: cachedOnly
+                cachedOnly: cachedOnly,
+                seriesKey: meta.id
             )
         }
 
@@ -1136,7 +1137,8 @@ struct DetailsScreen: View {
                 shouldMatchSubtitles: smartSubtitleMatching,
                 includeDebrid: debrid.isEnabled || TorrentSettings.isEnabled(),
                 preferredTags: preferredTags,
-                cachedOnly: cachedOnly
+                cachedOnly: cachedOnly,
+                seriesKey: meta.id
             )
         }
 
@@ -3033,7 +3035,8 @@ enum SmartPlaybackSelector {
         shouldMatchSubtitles: Bool,
         includeDebrid: Bool = false,
         preferredTags: StreamQualityTags? = nil,
-        cachedOnly: Bool = false
+        cachedOnly: Bool = false,
+        seriesKey: String? = nil
     ) -> NuvioStream? {
         rankedStreams(
             from: streams,
@@ -3042,7 +3045,8 @@ enum SmartPlaybackSelector {
             shouldMatchSubtitles: shouldMatchSubtitles,
             includeDebrid: includeDebrid,
             preferredTags: preferredTags,
-            cachedOnly: cachedOnly
+            cachedOnly: cachedOnly,
+            seriesKey: seriesKey
         ).first
     }
 
@@ -3054,7 +3058,8 @@ enum SmartPlaybackSelector {
         shouldMatchSubtitles: Bool,
         includeDebrid: Bool = false,
         preferredTags: StreamQualityTags? = nil,
-        cachedOnly: Bool = false
+        cachedOnly: Bool = false,
+        seriesKey: String? = nil
     ) -> [NuvioStream] {
         let playable = streams.enumerated().compactMap { index, stream -> (index: Int, stream: NuvioStream)? in
             guard stream.unavailabilityReason == nil else { return nil }
@@ -3113,7 +3118,9 @@ enum SmartPlaybackSelector {
             } else {
                 hardwareBoost = 0
             }
-            return (index, stream, subtitleScore + qualityScore + featureScore + resumeScore + cachedBoost + lowQualityPenalty + hardwareBoost)
+            // WatchParty: provider this profile used for the series / watches most, MP4 before HLS, part 1 first
+            let learnedBoost = SourcePreferences.bonus(for: stream, seriesKey: seriesKey)
+            return (index, stream, subtitleScore + qualityScore + featureScore + resumeScore + cachedBoost + lowQualityPenalty + hardwareBoost + learnedBoost)
         }
 
         return ranked.sorted { lhs, rhs in

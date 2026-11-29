@@ -797,6 +797,8 @@ struct ContentView: View {
                 Task { try? await WatchPartyAccount.shared.pushChanges(force: false) }
             case .active:
                 WatchPartyExtras.markRunning(true)
+                // WatchParty: pick up plugin fixes after the Apple TV slept (repositories older than 30 min)
+                PluginStore.shared.refreshStaleRepositories()
                 if backgroundedAt != nil {
                     Task.detached(priority: .utility) { await WatchPartyExtras.refreshProviderStatus() }
                     releaseUpdateService.beginForegroundSession()
@@ -3128,7 +3130,7 @@ struct ContentView: View {
         let sortRaw = store.string(forKey: SettingsKey.streamSortOption)
         let sortOption = sortRaw.flatMap(StreamSortOption.init(rawValueOrSync:)) ?? .quality
 
-        let ranked: [NuvioStream]
+        var ranked: [NuvioStream]
         let includeDebridOrTorrent = debrid.isEnabled || TorrentSettings.isEnabled()
         if useTopResult || preserveAddonOrder {
             let playable = SmartPlaybackSelector.playableStreams(
@@ -3168,8 +3170,13 @@ struct ContentView: View {
                 shouldMatchSubtitles: matchSubtitles,
                 includeDebrid: includeDebridOrTorrent,
                 preferredTags: preferredTags,
-                cachedOnly: cachedOnly
+                cachedOnly: cachedOnly,
+                seriesKey: metaIdForTags
             )
+        }
+        // WatchParty: while the player asks for the next part of a split episode ("Teil 2/2"), only that part counts
+        if let wanted = SourcePreferences.wantedPartLabel {
+            ranked = ranked.filter { ($0.name ?? "").contains(wanted) }
         }
         guard !ranked.isEmpty else { return nil }
 
@@ -3475,7 +3482,8 @@ struct ContentView: View {
         shouldMatchSubtitles: Bool,
         includeDebrid: Bool,
         preferredTags: StreamQualityTags? = nil,
-        cachedOnly: Bool = false
+        cachedOnly: Bool = false,
+        seriesKey: String? = nil
     ) -> [NuvioStream] {
         SmartPlaybackSelector.rankedStreams(
             from: streams,
@@ -3484,7 +3492,8 @@ struct ContentView: View {
             shouldMatchSubtitles: shouldMatchSubtitles,
             includeDebrid: includeDebrid,
             preferredTags: preferredTags,
-            cachedOnly: cachedOnly
+            cachedOnly: cachedOnly,
+            seriesKey: seriesKey
         )
     }
 
@@ -5036,7 +5045,7 @@ struct TVHomeView: View {
     @AppStorage(SettingsKey.tmdbFollowAppLanguage) private var tmdbFollowAppLanguage = true
     @AppStorage(SettingsKey.tmdbUseArtwork) private var tmdbUseArtwork = true
     @AppStorage(SettingsKey.tmdbUseBasicInfo) private var tmdbUseBasicInfo = true
-    @AppStorage(SettingsKey.tmdbApplyToHome) private var tmdbApplyToHome = false
+    @AppStorage(SettingsKey.tmdbApplyToHome) private var tmdbApplyToHome = true
     @AppStorage(SettingsKey.smbLocalRowEnabled) private var smbLocalRowEnabled = true
     @AppStorage(SettingsKey.jellyfinLocalRowEnabled) private var jellyfinLocalRowEnabled = true
     @AppStorage(SettingsKey.catalogAutoRefreshInterval) private var catalogAutoRefreshInterval = "30 Minutes"

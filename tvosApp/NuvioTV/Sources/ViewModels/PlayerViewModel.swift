@@ -458,6 +458,8 @@ class PlayerViewModel: ObservableObject {
     private var activePlaybackOrigin: PlaybackOrigin = .main
     private(set) var activeBingeGroup: String?
     private var activeAddonName: String?
+    /// WatchParty: name of the playing stream, to spot parts of a split episode ("Teil 1/2").
+    private var activePartStreamName: String?
     private var activeProviderName: String?
     private var activeFilename: String?
     private var activeCacheFileIdentity: PlaybackCacheFileIdentity?
@@ -1207,6 +1209,7 @@ class PlayerViewModel: ObservableObject {
         cacheFileIdentity: PlaybackCacheFileIdentity? = nil,
         artworkURL: URL? = nil
     ) {
+        activePartStreamName = streamName
         let frameRateMode = ProfileSettings.current.string(forKey: SettingsKey.frameRateMatching) ?? "Always"
         let matchContent = frameRateMode.caseInsensitiveCompare("Off") != .orderedSame
         let contentId = activeMeta?.imdbId
@@ -2314,7 +2317,47 @@ class PlayerViewModel: ObservableObject {
         nextEpisodeAutoHideDeadline = nil
     }
 
+    /// WatchParty: an episode split for German TV comes as "Teil 1/2" and "Teil 2/2" from the plugins. At the end of
+    /// part 1 the next part of the same episode plays (from its start) before the next episode.
+    private func advanceToNextSplitPartIfNeeded() -> Bool {
+        guard !isStandalonePlaybackSession, !isAdvanceInFlight, watchPartyPlayerBridge == nil,
+              let label = SourcePreferences.nextPartLabel(after: activePartStreamName),
+              let current = currentEpisodeVideo,
+              let resolver = resolveNextStream else { return false }
+        advanceGeneration &+= 1
+        let gen = advanceGeneration
+        isAdvanceInFlight = true
+        isAwaitingStreamStart = true
+        status = .buffering
+        cancelPauseOverlaySchedule()
+        showPauseOverlay = false
+        loadingStepMessage = label
+        nextEpisodeCountdown = nil
+        nextEpisodeAutoHideDeadline = nil
+        nextEpisodeAutoPlayDeadline = nil
+        showNextEpisodeCard = false
+        engine.pausePlayback()
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            SourcePreferences.wantedPartLabel = label
+            let prepared = await resolver(current, nil)
+            SourcePreferences.wantedPartLabel = nil
+            guard self.advanceGeneration == gen else { return }
+            self.isAdvanceInFlight = false
+            guard let prepared else {
+                // no link for the next part: go on with the next episode as before
+                self.isAwaitingStreamStart = false
+                self.activePartStreamName = nil
+                self.advance()
+                return
+            }
+            self.replaceStream(prepared: prepared, episode: current, resumeFrom: nil)
+        }
+        return true
+    }
+
     func advance() {
+        if advanceToNextSplitPartIfNeeded() { return }
         guard allowsManualEpisodeSelection, !isStandalonePlaybackSession, !isAdvanceInFlight,
               let next = nextEpisode,
               currentEpisodeVideo?.id != next.id,

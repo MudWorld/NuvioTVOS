@@ -4990,7 +4990,7 @@ private struct TmdbOptionsSheet: View {
     @AppStorage(SettingsKey.tmdbUseSeasonPosters) private var tmdbUseSeasonPosters = true
     @AppStorage(SettingsKey.tmdbUseMoreLikeThis) private var tmdbUseMoreLikeThis = true
     @AppStorage(SettingsKey.tmdbUseCollections) private var tmdbUseCollections = true
-    @AppStorage(SettingsKey.tmdbApplyToHome) private var tmdbApplyToHome = false
+    @AppStorage(SettingsKey.tmdbApplyToHome) private var tmdbApplyToHome = true
 
     var body: some View {
         ZStack {

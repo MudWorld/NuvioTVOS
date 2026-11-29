@@ -1737,6 +1737,8 @@ final class CinemetaCatalogRepository: CatalogRepository {
         let metadataContext = Self.metadataCacheContext
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
+        // WatchParty: TMDB's German search runs alongside the add-ons and comes first ("Die Eiskönigin" finds Frozen)
+        async let localizedHits = TmdbLocalizedSearch.search(query: trimmed)
 
         struct SearchTarget {
             let addonName: String
@@ -1874,7 +1876,7 @@ final class CinemetaCatalogRepository: CatalogRepository {
         // Return fast, deduplicated search results immediately.
         // Background enrichment (SearchResultEnrichment) handles artwork & TMDB localization
         // asynchronously for visible cards without blocking the search spinner.
-        let deduplicated = Self.deduplicatedSearchResults(rawResults)
+        let deduplicated = Self.deduplicatedSearchResults(await localizedHits + rawResults)
         cacheMetadata(deduplicated, context: metadataContext)
         return deduplicated
     }

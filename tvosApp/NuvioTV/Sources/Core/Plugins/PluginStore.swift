@@ -48,6 +48,17 @@ final class PluginStore: ObservableObject {
 
     private init() {
         load()
+        refreshStaleRepositories()
+    }
+
+    /// WatchParty: repositories fetched more than 30 minutes ago are fetched again in the background (at start and
+    /// when the app comes back to the front), so plugin fixes reach the Apple TV without a manual refresh.
+    func refreshStaleRepositories(maxAge: TimeInterval = 30 * 60) {
+        let stale = repositories.filter { ($0.lastUpdated ?? .distantPast).timeIntervalSinceNow < -maxAge }
+        guard !stale.isEmpty else { return }
+        Task { @MainActor in
+            for repository in stale { await self.refresh(repository) }
+        }
     }
 
     // MARK: - Queries

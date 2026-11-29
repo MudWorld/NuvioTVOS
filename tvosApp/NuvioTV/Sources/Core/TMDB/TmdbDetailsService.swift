@@ -192,6 +192,7 @@ enum TmdbDetailsService {
     ) async -> T {
         if requestContext != nil { return await operation() }
         let store = defaults ?? ProfileSettings.current
+        applyWatchPartyDefaults(store)
         let rawKey = store.string(forKey: SettingsKey.tmdbApiKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let keys = [
@@ -203,7 +204,7 @@ enum TmdbDetailsService {
             SettingsKey.tmdbUseCollections, SettingsKey.tmdbApplyToHome
         ]
         let flags = Dictionary(uniqueKeysWithValues: keys.map { key in
-            (key, (store.object(forKey: key) as? Bool) ?? (key != SettingsKey.tmdbApplyToHome))
+            (key, (store.object(forKey: key) as? Bool) ?? true)
         })
         let context = RequestContext(
             apiKey: rawKey.isEmpty ? nil : rawKey,
@@ -282,7 +283,19 @@ enum TmdbDetailsService {
     static var useSeasonPosters: Bool { tmdbBoolean(SettingsKey.tmdbUseSeasonPosters) }
     static var useMoreLikeThis: Bool { tmdbBoolean(SettingsKey.tmdbUseMoreLikeThis) }
     static var useCollections: Bool { tmdbBoolean(SettingsKey.tmdbUseCollections) }
-    static var useHomeEnrichment: Bool { tmdbBoolean(SettingsKey.tmdbApplyToHome, defaultValue: false) }
+    static var useHomeEnrichment: Bool {
+        applyWatchPartyDefaults(ProfileSettings.current)
+        return tmdbBoolean(SettingsKey.tmdbApplyToHome, defaultValue: true)
+    }
+
+    /// WatchParty: titles, texts and artwork in the TMDB language (German) on Home and in Search are on by default.
+    /// Switched on once where it was off; after that the toggle in Settings is the user's choice again.
+    static func applyWatchPartyDefaults(_ store: UserDefaults) {
+        let flag = "watchparty.tmdbHomeEnrichment.defaultOn.v1"
+        guard !store.bool(forKey: flag) else { return }
+        store.set(true, forKey: flag)
+        store.set(true, forKey: SettingsKey.tmdbApplyToHome)
+    }
 
     // MARK: - Public
 

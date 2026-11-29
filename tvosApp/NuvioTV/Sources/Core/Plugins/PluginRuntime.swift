@@ -14,7 +14,8 @@ import JavaScriptCore
 
 enum PluginRuntime {
     /// Whole-run budget, as on Android.
-    static let timeout: TimeInterval = 60
+    // WatchParty: 30 s instead of 60 s, so a hanging provider does not hold up the search
+    static let timeout: TimeInterval = 30
 
     static func execute(
         code: String,
