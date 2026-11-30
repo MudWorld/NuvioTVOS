@@ -292,9 +292,19 @@ enum TmdbDetailsService {
     /// Switched on once where it was off; after that the toggle in Settings is the user's choice again.
     static func applyWatchPartyDefaults(_ store: UserDefaults) {
         let flag = "watchparty.tmdbHomeEnrichment.defaultOn.v1"
-        guard !store.bool(forKey: flag) else { return }
-        store.set(true, forKey: flag)
-        store.set(true, forKey: SettingsKey.tmdbApplyToHome)
+        if !store.bool(forKey: flag) {
+            store.set(true, forKey: flag)
+            store.set(true, forKey: SettingsKey.tmdbApplyToHome)
+        }
+        // WatchParty: titles and texts in German even when the Apple TV itself runs in English. Following the app
+        // language is the tvOS default, so an English device showed every episode and description in English.
+        let languageFlag = "watchparty.tmdbGermanDefault.v1"
+        if !store.bool(forKey: languageFlag) {
+            store.set(true, forKey: languageFlag)
+            if TmdbMetadataLanguage.resolvedLanguage(in: store).lowercased().hasPrefix("en") {
+                TmdbMetadataLanguage.selectManual("de", in: store)
+            }
+        }
     }
 
     // MARK: - Public

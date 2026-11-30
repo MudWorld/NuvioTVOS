@@ -48,7 +48,22 @@ final class PluginStore: ObservableObject {
 
     private init() {
         load()
+        migrateMovedRepositories()
         refreshStaleRepositories()
+    }
+
+    /// WatchParty: German Providers moved from invalidpandaa.github.io (gone, HTTP 404) to the MudWorld fork. A stored
+    /// old address can never refresh, so its plugins stayed on an old version for good (Conan episodes one off).
+    private func migrateMovedRepositories() {
+        let movedFrom = "invalidpandaa.github.io/nuvio-german-providers"
+        let movedTo = "https://mudworld.github.io/nuvio-german-providers/manifest.json"
+        let stale = repositories.filter { $0.manifestURL.lowercased().contains(movedFrom) }
+        guard !stale.isEmpty else { return }
+        stale.forEach(removeRepository)
+        guard !repositories.contains(where: { $0.manifestURL.caseInsensitiveCompare(movedTo) == .orderedSame }) else { return }
+        Task { @MainActor in
+            _ = try? await self.addRepository(rawURL: movedTo)
+        }
     }
 
     /// WatchParty: repositories fetched more than 30 minutes ago are fetched again in the background (at start and
