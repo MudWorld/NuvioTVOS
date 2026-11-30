@@ -10321,6 +10321,7 @@ enum ProfileSettings {
         guard canMutatePreferences else { return }
 
         suite.set(primary, forKey: primaryProfileKey)
+        WatchPartySmoothUI.applyOnce(to: suite)
         migrateTraktIsolationIfNeeded(in: suite, isPrimary: primary)
         migrateSimklIsolationIfNeeded(in: suite, profileScope: id, isPrimary: primary)
         migrateMdbListIsolationIfNeeded(in: suite, profileScope: id, isPrimary: primary)
