@@ -9,13 +9,7 @@ workflows:
     max_build_duration: 90
     environment:
       xcode: 27.1
-    triggering:
-      events:
-        - push
-      branch_patterns:
-        - pattern: tvos-plugins
-          include: true
-      cancel_previous_builds: true
+    # WatchParty: no automatic trigger; builds are started by hand in Codemagic (only after Jordan's yes)
     scripts:
       - name: Install Tuist (pinned in mise.toml)
         script: |
