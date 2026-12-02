@@ -118,6 +118,7 @@ enum SettingsKey {
     static let bodyColor = "nuvio.tv.settings.appearance.bodyColor"
     static let font = "nuvio.tv.settings.appearance.font"
     static let language = "nuvio.tv.settings.appearance.language"
+    static let sourceLanguageMode = "nuvio.tv.settings.appearance.sourceLanguageMode"
     static let amoled = "nuvio.tv.settings.appearance.amoled"
     static let amoledSurfaces = "nuvio.tv.settings.appearance.amoledSurfaces"
     static let reduceMotion = "nuvio.tv.settings.appearance.reduceMotion"
@@ -364,7 +365,8 @@ enum SettingsKey {
     /// and never enter the account settings payload.
     static let deviceLocal = Set([
         traktConnected, traktClientID, traktClientSecret, simklClientID, wetrakrClientID, wetrakrClientSecret, wetrakrConnected, aiSubtitlesGeminiAPIKey,
-        p2pConsentAccepted, iCloudSyncEnabled, iCloudLastSyncDate, tmdbFollowAppLanguage
+        p2pConsentAccepted, iCloudSyncEnabled, iCloudLastSyncDate, tmdbFollowAppLanguage,
+        language, sourceLanguageMode
     ])
 
     static let all = [
@@ -829,8 +831,15 @@ enum SubtitleLanguagePreferences {
         }
         if !disabledValues.contains(preferred) { return preferred }
 
+        // WatchParty: in English-only source mode, prefer English audio tracks automatically.
+        if SourceLanguageMode.current == .englishOnly {
+            return "English"
+        }
+
         // App language is stored as a BCP-47 tag (or empty / "System" for device).
-        let appLanguage = AppLanguage.fromStored(defaults.string(forKey: SettingsKey.language))
+        let rawAppLang = UserDefaults.standard.string(forKey: SettingsKey.language)
+            ?? defaults.string(forKey: SettingsKey.language)
+        let appLanguage = AppLanguage.fromStored(rawAppLang)
         if let name = appLanguage.audioLanguageName, supportedLanguages.contains(name) {
             return name
         }
@@ -1435,7 +1444,7 @@ struct SettingsView: View {
     private var appLanguageSelection: Binding<[String]> {
         Binding(
             get: {
-                let language = AppLanguage.fromStored(appLanguageTag)
+                let language = AppLocaleManager.shared.language
                 return language == .system ? [] : [language.nativeDisplayName]
             },
             set: { selection in
@@ -1450,8 +1459,9 @@ struct SettingsView: View {
                 } else {
                     language = .system
                 }
+                let changed = language != AppLocaleManager.shared.language
                 appLanguageTag = language.tag
-                AppLocaleManager.shared.setLanguage(language, persist: true)
+                AppLocaleManager.shared.setLanguage(language, persist: true, restartApp: changed)
             }
         )
     }
@@ -2315,7 +2325,17 @@ private struct AppearanceSettingsView: View {
     }
 
     private var appLanguageSummary: String {
-        AppLanguage.fromStored(languageTag).nativeDisplayName
+        localeManager.language.nativeDisplayName
+    }
+
+    private var sourceLanguageSelection: Binding<String> {
+        Binding(
+            get: { localeManager.sourceLanguageMode.displayLabel },
+            set: { newLabel in
+                guard let mode = SourceLanguageMode.fromDisplayLabel(newLabel) else { return }
+                localeManager.setSourceLanguageMode(mode, restartIfLanguageChanged: true)
+            }
+        )
     }
 
     var body: some View {
@@ -2459,26 +2479,33 @@ private struct AppearanceSettingsView: View {
                 // Same SettingsActionRow + LanguagePickerWindow pattern as Preferred Audio.
                 SettingsActionRow(
                     title: L10n.string("appearance_language", fallback: "App Language"),
-                    subtitle: L10n.string(
-                        "appearance_language_subtitle",
-                        fallback: "Override system language for the entire app"
-                    ),
+                    subtitle: localeManager.effectiveIsGerman
+                        ? "App-Sprache festlegen (die App schließt sich beim Wechsel einmal kurz)"
+                        : "Set the app language (the app closes once when switching)",
                     value: appLanguageSummary,
                     accentColor: accentColor
                 ) {
                     onAppLanguage()
                 }
                 .focused(languageFocus, equals: .appLanguage)
+
+                SettingsOptionRow(
+                    title: localeManager.effectiveIsGerman
+                        ? "Stream-Quellen (Sprache)"
+                        : "Stream sources (language)",
+                    subtitle: localeManager.effectiveIsGerman
+                        ? "Nur dieses Gerät – schaltet bei Deutsch/Englisch die App-Sprache mit um und schließt die App einmal kurz"
+                        : "This device only – switches app language for German/English and closes the app once",
+                    selection: sourceLanguageSelection,
+                    options: SourceLanguageMode.allCases.map(\.displayLabel),
+                    accentColor: accentColor
+                )
             }
         }
         .onAppear {
-            // Migrate legacy English display names (e.g. "English") to BCP-47 tags.
-            let resolved = AppLanguage.fromStored(languageTag)
+            let resolved = localeManager.language
             if languageTag != resolved.tag {
                 languageTag = resolved.tag
-            }
-            if languageTag != localeManager.language.tag {
-                localeManager.applyStoredTag(languageTag)
             }
         }
         .onChange(of: languageTag) { _, newValue in

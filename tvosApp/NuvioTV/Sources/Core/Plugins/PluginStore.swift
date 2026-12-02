@@ -84,8 +84,10 @@ final class PluginStore: ObservableObject {
 
     func enabledScrapers(forType type: String) -> [PluginScraper] {
         guard pluginsEnabled else { return [] }
+        let sourceMode = SourceLanguageMode.current
         return scrapers.filter {
             $0.enabled && $0.manifestEnabled && $0.supportsType(type) &&
+                sourceMode.matchesScraperLanguages($0.contentLanguage) &&
                 !WatchPartyExtras.isProviderDown(scraperId: $0.scraperId, repositoryURL: $0.repositoryURL)
         }
     }

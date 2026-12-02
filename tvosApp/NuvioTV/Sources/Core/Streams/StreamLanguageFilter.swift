@@ -40,6 +40,17 @@ enum StreamLanguageClassifier {
     private static let german = regex(#"deutsch|\bgerman\b|\bger\b|\bdeu\b"#)
     // upper case only: a lower-case "de" is a word in French, Spanish and Dutch titles
     private static let germanCode = regex(#"\bDE\b|🇩🇪"#, caseInsensitive: false)
+    private static let english = regex(#"englisch|\benglish\b|\beng\b|\bdual(?:\s*audio)?\b|\bmulti(?:[\s-]*audio)?\b|🇬🇧|🇺🇸"#)
+    private static let englishCode = regex(#"\bEN\b"#, caseInsensitive: false)
+    private static let foreignLanguage = regex(
+        #"hindi|tamil|telugu|malayalam|kannada|punjabi|bengali|marathi|urdu|"# +
+        #"russisch|\brussian\b|\brus\b|französisch|\bfrench\b|\bfre\b|\bfra\b|"# +
+        #"spanisch|\bspanish\b|\bspa\b|italienisch|\bitalian\b|\bita\b|"# +
+        #"türkisch|\bturkish\b|\btur\b|arabisch|\barabic\b|\bara\b|"# +
+        #"polnisch|\bpolish\b|\bpol\b|portugiesisch|\bportuguese\b|\bpor\b|"# +
+        #"ptbr|esla|kurdish|ukrainian|indonesian|vietnamese|\bthai\b|"# +
+        #"chinese|mandarin|cantonese|korean|\bkor\b"#
+    )
     private static let other = regex(
         #"englisch|\benglish\b|\beng\b|französisch|\bfrench\b|spanisch|\bspanish\b|italienisch|\bitalian\b|"# +
         #"japanisch|\bjapanese\b|türkisch|\bturkish\b|russisch|\brussian\b|\bOV\b|original|\bmulti\b|🇬🇧|🇺🇸"#
@@ -48,6 +59,18 @@ enum StreamLanguageClassifier {
     private static func matches(_ re: NSRegularExpression?, _ text: String) -> Bool {
         guard let re else { return false }
         return re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+
+    static func isGermanOrEnglishAllowed(_ stream: NuvioStream, sourceMode: SourceLanguageMode) -> Bool {
+        let text = [stream.name, stream.description].compactMap { $0 }.joined(separator: " · ")
+        let hasGerman = matches(german, text) || matches(germanCode, text) || matches(subtitled, text)
+        let hasEnglish = matches(english, text) || matches(englishCode, text)
+        let hasForeign = matches(foreignLanguage, text)
+        if hasForeign && !hasGerman && !hasEnglish { return false }
+        switch sourceMode {
+        case .englishOnly: return !(hasGerman && !hasEnglish)
+        case .germanOnly, .both: return true
+        }
     }
 
     static func classify(_ stream: NuvioStream) -> Language {
@@ -70,10 +93,15 @@ enum StreamLanguageClassifier {
     }
 
     static func apply(_ groups: [AddonStreamGroup], filter: StreamLanguageFilter) -> [AddonStreamGroup] {
-        guard filter != .all else { return groups }
+        let sourceMode = SourceLanguageMode.current
         return groups.map { group in
             var copy = group
-            copy.streams = group.streams.filter { keeps($0, filter: filter) }
+            let allowed = group.streams.filter { isGermanOrEnglishAllowed($0, sourceMode: sourceMode) }
+            if filter == .all || sourceMode == .englishOnly {
+                copy.streams = allowed
+            } else {
+                copy.streams = allowed.filter { keeps($0, filter: filter) }
+            }
             return copy
         }
     }

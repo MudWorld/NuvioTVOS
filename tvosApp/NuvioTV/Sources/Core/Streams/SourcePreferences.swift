@@ -90,6 +90,21 @@ enum SourcePreferences {
         case .hls: score += 0
         case .torrent: score -= 5_000
         }
+        let sourceMode = SourceLanguageMode.current
+        let preferGerman: Bool
+        switch sourceMode {
+        case .germanOnly: preferGerman = true
+        case .englishOnly: preferGerman = false
+        case .both:
+            let localLang = AppLanguage.fromStored(UserDefaults.standard.string(forKey: SettingsKey.language))
+            preferGerman = localLang != .english
+        }
+        switch StreamLanguageClassifier.classify(stream) {
+        case .german: score += preferGerman ? 6_000 : 0
+        case .germanSubtitled: score += preferGerman ? 2_000 : 0
+        case .unknown: break
+        case .other: score += preferGerman ? -6_000 : 0
+        }
         if let seriesKey, let series = data.series[normalizedSeriesKey(seriesKey)] {
             if series.lastProvider == provider { score += 60_000 }
             score += min(series.providerPlays[provider] ?? 0, 6) * 2_000

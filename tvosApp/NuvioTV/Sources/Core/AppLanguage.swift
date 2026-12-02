@@ -6,6 +6,7 @@
 //
 
 import Combine
+import Darwin
 import Foundation
 import SwiftUI
 
@@ -147,14 +148,9 @@ enum AppLanguage: String, CaseIterable, Identifiable, Hashable {
         return .system
     }
 
-    /// Languages offered in the picker (System first, then alphabetical by native name).
+    /// WatchParty: only German, English, and System default are offered.
     static var pickerLanguages: [AppLanguage] {
-        let rest = allCases
-            .filter { $0 != .system }
-            .sorted {
-                $0.nativeDisplayName.localizedCaseInsensitiveCompare($1.nativeDisplayName) == .orderedAscending
-            }
-        return [.system] + rest
+        [.system, .german, .english]
     }
 
     private static let legacyDisplayNameMap: [String: AppLanguage] = [
@@ -191,6 +187,63 @@ enum AppLanguage: String, CaseIterable, Identifiable, Hashable {
     ]
 }
 
+// MARK: - Source language mode (WatchParty device-local)
+
+/// WatchParty: device-local stream source language filter (never synced across devices).
+enum SourceLanguageMode: String, CaseIterable, Identifiable, Hashable {
+    case germanOnly = "de"
+    case englishOnly = "en"
+    case both = "both"
+
+    var id: String { rawValue }
+
+    var displayLabel: String {
+        let isGerman = AppLocaleManager.shared.effectiveIsGerman
+        switch self {
+        case .germanOnly: return isGerman ? "Nur Deutsch" : "German only"
+        case .englishOnly: return isGerman ? "Nur Englisch" : "English only"
+        case .both: return isGerman ? "Deutsch & Englisch" : "German & English"
+        }
+    }
+
+    static var current: SourceLanguageMode {
+        if let raw = UserDefaults.standard.string(forKey: SettingsKey.sourceLanguageMode),
+           let mode = SourceLanguageMode(rawValue: raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) {
+            return mode
+        }
+        let appLang = AppLanguage.fromStored(
+            UserDefaults.standard.string(forKey: SettingsKey.language)
+                ?? ProfileSettings.current.string(forKey: SettingsKey.language)
+        )
+        return defaultForAppLanguage(appLang)
+    }
+
+    static func defaultForAppLanguage(_ language: AppLanguage) -> SourceLanguageMode {
+        language == .english ? .englishOnly : .germanOnly
+    }
+
+    static func fromDisplayLabel(_ label: String) -> SourceLanguageMode? {
+        allCases.first { $0.displayLabel == label }
+    }
+
+    func matchesScraperLanguages(_ languages: [String]) -> Bool {
+        if self == .both { return true }
+        let normalized = languages
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { !$0.isEmpty }
+        if normalized.isEmpty {
+            return self != .englishOnly
+        }
+        let supportsGerman = normalized.contains { $0 == "de" || $0 == "deu" || $0 == "ger" || $0 == "german" || $0 == "deutsch" || $0.hasPrefix("de-") }
+        let supportsEnglish = normalized.contains { $0 == "en" || $0 == "eng" || $0 == "english" || $0 == "englisch" || $0.hasPrefix("en-") }
+        switch self {
+        case .germanOnly: return supportsGerman
+        case .englishOnly: return supportsEnglish
+        case .both: return true
+        }
+    }
+}
+
 // MARK: - Locale manager
 
 /// Loads, persists, and applies the selected app language.
@@ -200,43 +253,103 @@ final class AppLocaleManager: ObservableObject {
     static let storageKey = SettingsKey.language
 
     @Published private(set) var language: AppLanguage
+    @Published private(set) var sourceLanguageMode: SourceLanguageMode
     @Published private(set) var revision: UInt = 0
 
+    var effectiveIsGerman: Bool {
+        switch language {
+        case .german: return true
+        case .english: return false
+        case .system:
+            return (Locale.preferredLanguages.first ?? "en").lowercased().hasPrefix("de")
+        default:
+            return false
+        }
+    }
+
     private init() {
-        // Prefer the active profile store (matches @AppStorage), then standard.
-        let stored = ProfileSettings.current.string(forKey: Self.storageKey)
-            ?? UserDefaults.standard.string(forKey: Self.storageKey)
-        language = AppLanguage.fromStored(stored)
-        applyToProcess(language, bumpRevision: false)
+        // Device-local standard UserDefaults takes precedence over profile store.
+        let standardRaw = UserDefaults.standard.string(forKey: Self.storageKey)
+        let profileRaw = ProfileSettings.current.string(forKey: Self.storageKey)
+        let storedSourceRaw = UserDefaults.standard.string(forKey: SettingsKey.sourceLanguageMode)
+        let storedSource = storedSourceRaw.flatMap { SourceLanguageMode(rawValue: $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) }
+
+        let resolvedLanguage: AppLanguage
+        if let standardRaw, !standardRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            resolvedLanguage = AppLanguage.fromStored(standardRaw)
+        } else if let storedSource, storedSource == .englishOnly {
+            resolvedLanguage = .english
+        } else if let storedSource, storedSource == .germanOnly {
+            resolvedLanguage = .german
+        } else {
+            resolvedLanguage = AppLanguage.fromStored(profileRaw)
+        }
+
+        language = resolvedLanguage
+        sourceLanguageMode = storedSource ?? SourceLanguageMode.defaultForAppLanguage(resolvedLanguage)
+        applyToProcess(resolvedLanguage, bumpRevision: false)
     }
 
     var locale: Locale { language.locale }
 
     var currentDisplayName: String { language.nativeDisplayName }
 
-    /// Updates language from a stored tag (settings UI / profile switch).
+    /// Updates language from a stored tag (without exiting the app).
     func applyStoredTag(_ raw: String?) {
         let next = AppLanguage.fromStored(raw)
         guard next != language else { return }
-        setLanguage(next, persist: true)
+        setLanguage(next, persist: true, restartApp: false)
     }
 
-    func setLanguage(_ next: AppLanguage, persist: Bool = true) {
+    func setLanguage(_ next: AppLanguage, persist: Bool = true, restartApp: Bool = false) {
         let previous = language
         if persist {
-            // Profile-scoped setting (synced) and a standard fallback for cold start.
-            ProfileSettings.current.set(next.tag, forKey: Self.storageKey)
             UserDefaults.standard.set(next.tag, forKey: Self.storageKey)
+            ProfileSettings.current.set(next.tag, forKey: Self.storageKey)
+            if sourceLanguageMode != .both {
+                let defaultMode = SourceLanguageMode.defaultForAppLanguage(next)
+                sourceLanguageMode = defaultMode
+                UserDefaults.standard.set(defaultMode.rawValue, forKey: SettingsKey.sourceLanguageMode)
+            }
+            UserDefaults.standard.synchronize()
         }
         guard next != previous || persist else { return }
         language = next
         applyToProcess(next, bumpRevision: previous != next)
+        if restartApp && next != previous {
+            UserDefaults.standard.synchronize()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                exit(0)
+            }
+        }
+    }
+
+    func setSourceLanguageMode(_ mode: SourceLanguageMode, restartIfLanguageChanged: Bool = true) {
+        if sourceLanguageMode != mode {
+            sourceLanguageMode = mode
+            UserDefaults.standard.set(mode.rawValue, forKey: SettingsKey.sourceLanguageMode)
+            UserDefaults.standard.synchronize()
+        }
+        let syncedAppLanguage: AppLanguage?
+        switch mode {
+        case .englishOnly: syncedAppLanguage = .english
+        case .germanOnly: syncedAppLanguage = .german
+        case .both: syncedAppLanguage = nil
+        }
+        if let syncedAppLanguage, language != syncedAppLanguage {
+            setLanguage(syncedAppLanguage, persist: true, restartApp: restartIfLanguageChanged)
+        }
     }
 
     /// Re-read from the current profile store (call on profile switch).
+    /// Keeps device-local language choice intact if set on this Apple TV.
     func reloadFromProfileStore() {
+        if let local = UserDefaults.standard.string(forKey: Self.storageKey) {
+            setLanguage(AppLanguage.fromStored(local), persist: false, restartApp: false)
+            return
+        }
         let stored = ProfileSettings.current.string(forKey: Self.storageKey)
-        setLanguage(AppLanguage.fromStored(stored), persist: false)
+        setLanguage(AppLanguage.fromStored(stored), persist: false, restartApp: false)
     }
 
     /// Call as early as possible at process start.
@@ -253,6 +366,7 @@ final class AppLocaleManager: ObservableObject {
             defaults.set([language.tag], forKey: "AppleLanguages")
             defaults.set(language.tag, forKey: "AppleLocale")
         }
+        defaults.synchronize()
         L10n.reload(languageTag: language == .system ? nil : language.tag)
         if bumpRevision {
             revision &+= 1

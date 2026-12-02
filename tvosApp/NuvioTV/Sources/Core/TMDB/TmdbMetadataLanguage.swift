@@ -16,13 +16,16 @@ enum TmdbMetadataLanguage {
         in store: UserDefaults,
         systemLanguage: String = Locale.preferredLanguages.first ?? "en"
     ) -> String {
+        // WatchParty: device-local English/German app language overrides synced TMDB language.
+        let localRaw = UserDefaults.standard.string(forKey: SettingsKey.language)
+            ?? store.string(forKey: SettingsKey.language)
+        let localAppLanguage = AppLanguage.fromStored(localRaw)
+        if localAppLanguage == .english { return "en" }
+        if localAppLanguage == .german { return "de" }
+
         guard followsApp(in: store) else {
             return normalized(store.string(forKey: SettingsKey.tmdbLanguage) ?? "en")
         }
-        let raw = store.string(forKey: SettingsKey.language)
-            ?? UserDefaults.standard.string(forKey: SettingsKey.language)
-        let appLanguage = AppLanguage.fromStored(raw)
-        guard appLanguage == .system else { return normalized(appLanguage.tag) }
         // Only use the device language when Nuvio itself is set to System.
         let exact = AppLanguage.fromStored(systemLanguage)
         if exact != .system { return normalized(exact.tag) }
