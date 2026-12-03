@@ -583,6 +583,7 @@ enum LastPlaybackStreamStore {
         let season: Int?
         let episode: Int?
         let savedAt: Date?
+        let sourceLanguageMode: String?
     }
 
     public static func candidateKeys(for metaId: String, meta: NuvioMeta? = nil) -> [String] {
@@ -662,7 +663,8 @@ enum LastPlaybackStreamStore {
             httpHeaders: httpHeaders.isEmpty ? nil : httpHeaders,
             season: season,
             episode: episode,
-            savedAt: savedAt
+            savedAt: savedAt,
+            sourceLanguageMode: SourceLanguageMode.current.rawValue
         )
 
         lock.lock()
@@ -697,6 +699,7 @@ enum LastPlaybackStreamStore {
         guard !trimmedMetaId.isEmpty else { return nil }
 
         let ttl = customTTL ?? effectiveRemoteStreamTTL(profileId: profileId)
+        let activeSourceLanguageMode = SourceLanguageMode.current.rawValue
 
         lock.lock()
         defer { lock.unlock() }
@@ -707,6 +710,9 @@ enum LastPlaybackStreamStore {
         for key in keys {
             if let record = records[key],
                matchesEpisode(recordSeason: record.season, recordEpisode: record.episode, requestedSeason: season, requestedEpisode: episode) {
+                guard record.sourceLanguageMode == activeSourceLanguageMode else {
+                    continue
+                }
                 if isRemoteExpiringURL(record.url) {
                     if let savedAt = record.savedAt {
                         if now.timeIntervalSince(savedAt) > ttl {
@@ -731,7 +737,8 @@ enum LastPlaybackStreamStore {
             if let data = store.data(forKey: legacyKey),
                let record = try? JSONDecoder().decode(Record.self, from: data) {
                 store.removeObject(forKey: legacyKey)
-                if matchesEpisode(recordSeason: record.season, recordEpisode: record.episode, requestedSeason: season, requestedEpisode: episode) {
+                if matchesEpisode(recordSeason: record.season, recordEpisode: record.episode, requestedSeason: season, requestedEpisode: episode),
+                   record.sourceLanguageMode == activeSourceLanguageMode {
                     if isRemoteExpiringURL(record.url) {
                         if let savedAt = record.savedAt, now.timeIntervalSince(savedAt) <= ttl {
                             var updated = records
