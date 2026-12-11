@@ -7227,6 +7227,12 @@ class PlayerViewModel: ObservableObject {
         guard isTrackablePlayback else { return }
         guard status == .playing else { return }
         rememberManualSourceIfReady()
+        // WatchParty: the source started from the picker played 20 s -> cross-device source history
+        SourceHistoryStore.confirmPlaying(
+            metaId: activeMeta?.id,
+            season: resolvedEpisodeNumbers?.season,
+            episode: resolvedEpisodeNumbers?.episode
+        )
         // Start a Trakt scrobble promptly so its remote Continue Watching feed
         // has an entry before the user leaves the player. Subsequent saves keep
         // the normal cadence (and Trakt's separate 30-second report cadence).

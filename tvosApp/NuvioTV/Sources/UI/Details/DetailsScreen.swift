@@ -1452,6 +1452,8 @@ struct DetailsScreen: View {
         if !stream.isNotPlayable {
             LastStreamQualityStore.save(metaId: meta.id, stream: stream, profileId: activeProfileId)
             BingeGroupStore.save(seriesId: meta.id, stream: stream, profileId: activeProfileId)
+            // WatchParty: reported to the cross-device source history once it played for 20 s
+            SourceHistoryStore.notePlaybackStarted(metaId: meta.id, stream: stream)
         }
         PlaybackStartupTiming.markSourcePicked(stream: stream, token: startupToken)
         // Usenet: start the on-device engine here so a failure (no server,
@@ -8205,6 +8207,9 @@ private struct TvStreamPickerOverlay: View {
 
     /// Filter by stable add-on id (not display name).
     @State private var selectedAddonId: String?
+    /// WatchParty: "Zuletzt genutzt" - sources this profile played for this title on any device.
+    @State private var sourceHistory: [SourceHistoryEntry] = []
+    private func historyKey(_ entry: SourceHistoryEntry) -> String { "filter::history::\(entry.id)" }
     @AppStorage(SettingsKey.streamSortOption) private var sortOption: StreamSortOption = .quality
     @State private var showSortOptions = false
     @AppStorage(SettingsKey.cachedOnlyStreams) private var cachedOnly = false
@@ -8362,6 +8367,12 @@ private struct TvStreamPickerOverlay: View {
             // The picker mounts before discovery finishes, so this seed usually
             // lands on the All chip; seedStreamFocusIfNeeded hands focus to the
             // first card once results exist.
+            .task(id: "\(meta.id)|\(episode?.season ?? -1)|\(episode?.episode ?? -1)") {
+                let loaded = await SourceHistoryStore.load(metaId: meta.id, season: episode?.season, episode: episode?.episode)
+                // one chip per provider+stream, this episode first (server order)
+                var seen = Set<String>()
+                sourceHistory = loaded.filter { seen.insert($0.provider.lowercased() + "|" + $0.streamName).inserted }
+            }
             .onAppear {
                 pickerIsVisible = true
                 pickerProfileID = ProfileSettings.activeProfileID
@@ -8666,6 +8677,19 @@ private struct TvStreamPickerOverlay: View {
             // focused scale room to draw without the ScrollView clipping it.
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 18) {
+                    // WatchParty: up to three recently used sources (any device); click plays the matching stream
+                    ForEach(Array(sourceHistory.prefix(3))) { entry in
+                        let match = SourceHistoryStore.match(entry, in: streams)
+                        TvStreamFilterButton(
+                            title: SourceHistoryStore.chipTitle(entry, currentSeason: episode?.season, currentEpisode: episode?.episode),
+                            isSelected: false,
+                            focusBinding: $focusedItem,
+                            focusValue: historyKey(entry),
+                            action: { if let match { onSelect(match, nil) } }
+                        )
+                        .opacity(match == nil ? 0.45 : 1)
+                    }
+
                     TvStreamFilterButton(
                         title: L10n.string("action_all", fallback: "All"),
                         isSelected: selectedAddonId == nil,

@@ -979,6 +979,30 @@ final class NuvioSyncManager: ObservableObject {
         }
     }
 
+    /// WatchParty: reports one played source to the cross-device source history ("Zuletzt genutzt").
+    func pushSourceHistory(entry: [String: Any]) async {
+        guard let target = await currentSyncTarget() else { return }
+        do {
+            try await client.pushSourceHistory(session: target.session, remoteProfileId: target.remoteProfileId, entries: [entry])
+        } catch {
+            print("WatchParty source history push failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// WatchParty: newest sources this profile played for a title on any device (this episode first).
+    func pullSourceHistory(contentId: String, season: Int?, episode: Int?) async -> [SourceHistoryEntry] {
+        guard let target = await currentSyncTarget() else { return [] }
+        do {
+            return try await client.pullSourceHistory(
+                session: target.session, remoteProfileId: target.remoteProfileId,
+                contentId: contentId, season: season, episode: episode
+            )
+        } catch {
+            print("WatchParty source history pull failed: \(error.localizedDescription)")
+            return []
+        }
+    }
+
     /// Retires specific progress rows on the account.
     ///
     /// Deleting locally is not enough once rows have been uploaded — the next
@@ -3987,6 +4011,30 @@ final class NuvioAPIClient {
         )
         print("[NuvioSync] pushWatchProgress: successfully pushed \(payload.count) records")
         WatchProgressLedger.markPushed(records: records, profileId: targetProfileId)
+    }
+
+    /// WatchParty: cross-device source history (server table source_history).
+    func pushSourceHistory(session: AuthSession, remoteProfileId: Int, entries: [[String: Any]]) async throws {
+        guard !entries.isEmpty else { return }
+        try await rpcVoid(
+            "sync_push_source_history",
+            session: session,
+            params: ["p_entries": entries, "p_profile_id": remoteProfileId]
+        )
+    }
+
+    func pullSourceHistory(
+        session: AuthSession,
+        remoteProfileId: Int,
+        contentId: String,
+        season: Int?,
+        episode: Int?
+    ) async throws -> [SourceHistoryEntry] {
+        var params: [String: Any] = ["p_profile_id": remoteProfileId, "p_content_id": contentId]
+        if let season { params["p_season"] = season }
+        if let episode { params["p_episode"] = episode }
+        let rows: LossyRows<SourceHistoryEntry> = try await rpcRows("sync_pull_source_history", session: session, params: params)
+        return rows.elements
     }
 
     /// Retires specific rows the user removed on this device.
