@@ -664,7 +664,7 @@ enum LastPlaybackStreamStore {
             season: season,
             episode: episode,
             savedAt: savedAt,
-            sourceLanguageMode: SourceLanguageMode.current.rawValue
+            sourceLanguageMode: SourceLanguageMode.mode(forContentId: trimmedMetaId).rawValue
         )
 
         lock.lock()
@@ -699,7 +699,7 @@ enum LastPlaybackStreamStore {
         guard !trimmedMetaId.isEmpty else { return nil }
 
         let ttl = customTTL ?? effectiveRemoteStreamTTL(profileId: profileId)
-        let activeSourceLanguageMode = SourceLanguageMode.current.rawValue
+        let activeSourceLanguageMode = SourceLanguageMode.mode(forContentId: trimmedMetaId).rawValue
 
         lock.lock()
         defer { lock.unlock() }

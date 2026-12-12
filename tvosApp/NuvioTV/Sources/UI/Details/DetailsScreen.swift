@@ -304,6 +304,16 @@ struct DetailsScreen: View {
                     onCommentSelect: { comment in
                         expandedComment = comment
                     },
+                    onSourceLanguageChanged: {
+                        // WatchParty: search again in the new language for this title.
+                        guard let meta = viewModel.uiState.meta else { return }
+                        SourceLanguageOverrideStore.activeContentId = meta.id
+                        resetPreResolutionCandidate()
+                        if let streamId = viewModel.prefetchedStreamId {
+                            let contentType = (meta.isSeries || NuvioMeta.isSeriesType(meta.type)) ? "series" : meta.type
+                            viewModel.prepareStreams(forId: streamId, type: contentType, forceRefresh: true)
+                        }
+                    },
                     onBack: handleBack
                 )
                 // While the stream picker is open it sits on top as a full-screen
@@ -456,6 +466,8 @@ struct DetailsScreen: View {
             }
         }
         .onAppear {
+            // WatchParty: per-title DE/EN override follows the open title.
+            SourceLanguageOverrideStore.activeContentId = id
             isDetailsPlaybackContextActive = true
             didHandOffPlayback = false
             playbackPrewarmer.activateContext()
@@ -3692,8 +3704,12 @@ struct TvDetailsContent: View {
     var onOpenProduction: ((MetaCompany) -> Void)? = nil
     var onOpenPerson: ((TmdbPersonMetadata) -> Void)? = nil
     var onCommentSelect: ((TraktCommentReview) -> Void)? = nil
+    /// WatchParty: called after the per-title DE/EN override changed.
+    var onSourceLanguageChanged: (() -> Void)? = nil
     let onBack: () -> Void
 
+    /// WatchParty: bumped when the per-title language override changes.
+    @State private var sourceLanguageRevision = 0
     @FocusState private var actionFocus: DetailsActionFocus?
     @FocusState private var castHeaderFocus: DetailsCastHeaderFocus?
     /// Which episode control holds focus, as `TvEpisodeFocus` keys. Owned here
@@ -3988,6 +4004,14 @@ struct TvDetailsContent: View {
             },
             onWatchlistClick: onWatchlistClick,
             onWatchedClick: onWatchedClick,
+            onResetProgress: hasResettableProgress(for: meta) ? {
+                WatchProgressReset.resetTitle(meta: meta)
+                progressRevision &+= 1
+            } : nil,
+            sourceLanguageLabel: sourceLanguageLabel(for: meta),
+            onSourceLanguageClick: {
+                cycleSourceLanguage(for: meta)
+            },
             onRateClick: onRateClick != nil ? {
                 stopBackgroundTrailer(manual: false)
                 onRateClick?()
@@ -4799,6 +4823,48 @@ struct TvDetailsContent: View {
         hasEpisodes ? min(proxy.size.width - 96, 2200) : min(proxy.size.width * 0.64, 1180)
     }
 
+    /// WatchParty: "DE" / "EN" / "DE+EN" for an override, "Auto · DE" otherwise.
+    private func sourceLanguageLabel(for meta: NuvioMeta) -> String {
+        _ = sourceLanguageRevision
+        func short(_ mode: SourceLanguageMode) -> String {
+            switch mode {
+            case .germanOnly: return "DE"
+            case .englishOnly: return "EN"
+            case .both: return "DE+EN"
+            }
+        }
+        if let override = SourceLanguageOverrideStore.override(for: meta) {
+            return short(override)
+        }
+        return L10n.string("wp_title_language_auto", fallback: "Auto") + " \u{00B7} " + short(SourceLanguageMode.global)
+    }
+
+    /// Auto → DE → EN → DE+EN → Auto. Never changes the app language.
+    private func cycleSourceLanguage(for meta: NuvioMeta) {
+        let next: SourceLanguageMode?
+        switch SourceLanguageOverrideStore.override(for: meta) {
+        case nil: next = .germanOnly
+        case .germanOnly?: next = .englishOnly
+        case .englishOnly?: next = .both
+        case .both?: next = nil
+        }
+        SourceLanguageOverrideStore.setOverride(next, for: meta)
+        sourceLanguageRevision &+= 1
+        onSourceLanguageChanged?()
+    }
+
+    /// WatchParty: the reset button only appears while there is a resume
+    /// point (a real progress row, not a "next up" suggestion).
+    private func hasResettableProgress(for meta: NuvioMeta) -> Bool {
+        _ = progressRevision
+        if let item = currentContinueWatchingItem(for: meta), !item.isUpNextEntry {
+            return true
+        }
+        return WatchProgressLedger.records().contains {
+            $0.contentId == meta.id && WatchProgressLedger.hasStarted($0) && !WatchProgressLedger.isComplete($0)
+        }
+    }
+
     private func currentContinueWatchingItem(
         for meta: NuvioMeta
     ) -> ContinueWatchingItem? {
@@ -4987,7 +5053,7 @@ private struct TvDetailsLogo: View {
 /// (tvOS doesn't auto-focus the primary button when the details content swaps in
 /// after the async load — see `TvDetailsContent`).
 private enum DetailsActionFocus: Hashable {
-    case play, party, watchlist, watched, rate, trailer
+    case play, party, watchlist, watched, resetProgress, sourceLanguage, rate, trailer
 }
 
 private enum DetailsCastHeaderFocus: Hashable {
@@ -5004,6 +5070,11 @@ private struct TvDetailsActionRow: View {
     var onHostWatchParty: (() -> Void)? = nil
     let onWatchlistClick: () -> Void
     let onWatchedClick: () -> Void
+    /// WatchParty: shown only while the title has a resume point.
+    var onResetProgress: (() -> Void)? = nil
+    /// WatchParty: per-title DE/EN source language chip.
+    var sourceLanguageLabel: String? = nil
+    var onSourceLanguageClick: (() -> Void)? = nil
     var mdbListUserRating: Int? = nil
     var showMdbListRating: Bool = false
     var onRateClick: (() -> Void)? = nil
@@ -5096,6 +5167,38 @@ private struct TvDetailsActionRow: View {
                 onBack: onBack
             )
             .disabled(entryLocked)
+
+            if let onResetProgress {
+                TvDetailsActionButton(
+                    title: nil,
+                    systemName: "arrow.counterclockwise",
+                    accessibilityLabel: L10n.string("wp_reset_progress", fallback: "Reset progress"),
+                    accessibilityHint: L10n.string("wp_reset_progress_hint", fallback: "Forgets where you stopped watching"),
+                    isPrimary: false,
+                    focus: focus,
+                    tag: .resetProgress,
+                    action: onResetProgress,
+                    onFocus: onFocus,
+                    onBack: onBack
+                )
+                .disabled(entryLocked)
+            }
+
+            if let sourceLanguageLabel, let onSourceLanguageClick {
+                TvDetailsActionButton(
+                    title: sourceLanguageLabel,
+                    systemName: "globe",
+                    accessibilityLabel: L10n.string("wp_title_language", fallback: "Language for this title") + ": " + sourceLanguageLabel,
+                    accessibilityHint: L10n.string("wp_title_language_hint", fallback: "Switches the stream language for this title only"),
+                    isPrimary: false,
+                    focus: focus,
+                    tag: .sourceLanguage,
+                    action: onSourceLanguageClick,
+                    onFocus: onFocus,
+                    onBack: onBack
+                )
+                .disabled(entryLocked)
+            }
 
             TvDetailsActionButton(
                 title: nil,
@@ -7286,6 +7389,8 @@ private struct TvDetailsEpisodes: View {
     @State private var userDidSelectSeason = false
     @State private var episodeRatings: [String: [NuvioExternalRating]] = [:]
     @State private var ratingOrderRevision: UInt64 = 0
+    /// WatchParty: "season:episode" → "filler"/"recap" (anime only).
+    @State private var fillerKinds: [String: String] = [:]
     @AppStorage(SettingsKey.smoothFocus) private var smoothFocus = true
     @AppStorage(SettingsKey.smartStreamSelection) private var smartStreamSelection = false
     @AppStorage(SettingsKey.reuseLastLink) private var reuseLastLink = false
@@ -7348,6 +7453,12 @@ private struct TvDetailsEpisodes: View {
             episodeCardStrip
         }
         .focusSection()
+        .task(id: "\(meta.id)#\(episodeGuide.episodes.count)") {
+            let kinds = await AnimeFillerService.kinds(for: meta, episodes: episodeGuide.episodes)
+            if kinds != fillerKinds {
+                fillerKinds = kinds
+            }
+        }
         .onExitCommand {
             if isChoosingWatchPartyEpisode {
                 onCancelWatchPartySelection()
@@ -7563,6 +7674,14 @@ private struct TvDetailsEpisodes: View {
                                 isWatched: !isSeasonWatched
                             )
                         },
+                        onResetProgress: continueProgress(for: video) == nil ? nil : {
+                            WatchProgressReset.resetEpisode(
+                                meta: meta,
+                                season: video.season,
+                                episode: video.episode
+                            )
+                        },
+                        fillerKind: fillerKind(for: video),
                         onMenuOpened: { onEpisodeMenuPresented(true) },
                         onMenuClosed: { onEpisodeMenuPresented(false) },
                         action: { onSelect(video) },
@@ -7572,7 +7691,7 @@ private struct TvDetailsEpisodes: View {
                         focus: episodeFocus,
                         restrictFocusToKey: effectiveFocusRestriction,
                         onMoveDown: onMoveDownFromEpisode,
-                        onMoveUp: seasons.count <= 1 ? onMoveUpFromSeason : nil
+                        onMoveUp: (seasons.count <= 1 && randomEpisodeCandidates.isEmpty) ? onMoveUpFromSeason : nil
                     )
                 }
             }
@@ -7619,6 +7738,7 @@ private struct TvDetailsEpisodes: View {
                             }
                         )
                     }
+                    randomEpisodePill
                 }
                 .padding(.trailing, 96)
                 .padding(.vertical, 8)
@@ -7628,13 +7748,47 @@ private struct TvDetailsEpisodes: View {
             // engine picked when an episode's picker closed.
             .disabled(effectiveFocusRestriction != nil)
         } else {
-            Text(seasonTitle(selectedSeason))
-                .font(.system(size: 32, weight: .semibold))
-                .foregroundColor(.black)
-                .padding(.horizontal, 34)
-                .frame(height: 70)
-                .background(Color.white, in: Capsule())
+            HStack(spacing: 22) {
+                Text(seasonTitle(selectedSeason))
+                    .font(.system(size: 32, weight: .semibold))
+                    .foregroundColor(.black)
+                    .padding(.horizontal, 34)
+                    .frame(height: 70)
+                    .background(Color.white, in: Capsule())
+                randomEpisodePill
+                    .disabled(effectiveFocusRestriction != nil)
+            }
+            .padding(.vertical, 8)
         }
+    }
+
+    /// WatchParty: aired, regular-season episodes for "Random Episode".
+    private var randomEpisodeCandidates: [NuvioVideo] {
+        guard !isChoosingWatchPartyEpisode else { return [] }
+        return episodeGuide.episodes.filter {
+            $0.season > 0 && EpisodeReleasePolicy.hasAired($0.released)
+        }
+    }
+
+    @ViewBuilder
+    private var randomEpisodePill: some View {
+        if randomEpisodeCandidates.count > 1 {
+            TvSeasonPill(
+                title: "\u{1F3B2} " + L10n.string("wp_random_episode", fallback: "Random Episode"),
+                isSelected: false,
+                onFocus: onFocus,
+                onMoveUp: onMoveUpFromSeason,
+                onBack: onBack,
+                action: {
+                    guard let pick = randomEpisodeCandidates.randomElement() else { return }
+                    onSelect(pick)
+                }
+            )
+        }
+    }
+
+    private func fillerKind(for video: NuvioVideo) -> String? {
+        fillerKinds["\(video.season):\(video.episode)"]
     }
 
     private var seasons: [Int] {
@@ -7746,6 +7900,10 @@ private struct TvEpisodeCard: View {
     let onToggleWatched: () -> Void
     let onMarkWatchedUpTo: () -> Void
     let onToggleSeasonWatched: () -> Void
+    /// WatchParty: "Reset progress" in the context menu (only with progress).
+    var onResetProgress: (() -> Void)? = nil
+    /// WatchParty: anime filler/recap marker from the server ("filler"/"recap").
+    var fillerKind: String? = nil
     /// Called when a long press raises the context menu, and again when one of
     /// its items closes it — see the `.contextMenu` below.
     let onMenuOpened: () -> Void
@@ -7795,6 +7953,7 @@ private struct TvEpisodeCard: View {
                 )
 
                 VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) {
                     Text(L10n.format("details_episode_number", fallback: "EPISODE %d", video.episode))
                         .font(.system(size: 20, weight: .bold))
                         .foregroundColor(.white)
@@ -7810,6 +7969,26 @@ private struct TvEpisodeCard: View {
                                     .fill(Color.black.opacity(0.52))
                             }
                         }
+
+                    if let fillerKind {
+                        Text(
+                            fillerKind == "recap"
+                                ? L10n.string("wp_recap_badge", fallback: "RECAP")
+                                : L10n.string("wp_filler_badge", fallback: "FILLER")
+                        )
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(
+                            Capsule().fill(
+                                fillerKind == "recap"
+                                    ? Color(red: 0.62, green: 0.74, blue: 0.95)
+                                    : Color(red: 1.0, green: 0.72, blue: 0.28)
+                            )
+                        )
+                    }
+                    }
 
                     Text(video.title)
                         .font(.system(size: 30, weight: .bold))
@@ -7950,6 +8129,17 @@ private struct TvEpisodeCard: View {
                         L10n.string("details_mark_up_to_this_point_as_watched", fallback: "Mark up to this point as watched"),
                         systemImage: "checklist.checked"
                     )
+                }
+
+                if let onResetProgress {
+                    Button {
+                        performAfterMenuDismissal(onResetProgress)
+                    } label: {
+                        Label(
+                            L10n.string("wp_reset_progress", fallback: "Reset progress"),
+                            systemImage: "arrow.counterclockwise"
+                        )
+                    }
                 }
 
                 Button {

@@ -202,6 +202,19 @@ public struct LibraryView: View {
                                 }
                             }
                         }
+
+                        // WatchParty: open a random title from the current filter.
+                        let randomPool = viewModel.sortedAndGroupedItems.values.flatMap { $0 }
+                        if randomPool.count > 1 {
+                            SourceModeChip(
+                                title: "\u{1F3B2} " + L10n.string("wp_library_random", fallback: "Random"),
+                                isSelected: false
+                            ) {
+                                if let pick = randomPool.randomElement() {
+                                    onContentClick(pick.id, pick.contentType)
+                                }
+                            }
+                        }
                     } else {
                         // Cloud filters: Select provider & Select type
                         FilterMenu(

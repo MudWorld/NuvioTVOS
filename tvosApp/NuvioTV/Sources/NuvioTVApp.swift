@@ -706,6 +706,7 @@ struct ContentView: View {
                 watchPartyOwner.attach(authManager: authManager, profiles: profileViewModel)
             }
             syncManager.attach(authManager: authManager, profileViewModel: profileViewModel)
+            WatchProgressReset.syncManager = syncManager
             WatchPartyAccount.shared.authManager = authManager
             ICloudSettingsSyncManager.shared.start()
             setupPictureInPicture()
@@ -1699,48 +1700,10 @@ struct ContentView: View {
         )
     }
 
-    /// Drops a card from Continue Watching for good.
-    ///
-    /// Local progress is deleted outright and retired on the account, since a
-    /// pull would otherwise restore what the user just removed. Trakt/Simkl rows
-    /// are owned by the provider and are rebuilt on every refresh, so the
-    /// removal is also recorded on this device — that record is what makes the
-    /// card stay gone until the title is watched again.
+    /// Drops a card from Continue Watching for good — see `WatchProgressReset`.
     private func removeFromContinueWatching(_ item: ContinueWatchingItem) {
-        print("[ContinueWatching][Home] removeFromContinueWatching called: metaId=\(item.meta.id), S\(item.season.map(String.init) ?? "nil")E\(item.episode.map(String.init) ?? "nil")")
-        var keysToDelete = Set<String>()
-        keysToDelete.insert(item.meta.id)
-        let itemProgressKey = WatchProgressLedger.progressKey(
-            contentId: item.meta.id,
-            season: item.episodeNumbers?.season,
-            episode: item.episodeNumbers?.episode
-        )
-        keysToDelete.insert(itemProgressKey)
-
-        let ledgerKeys = WatchProgressLedger.records()
-            .filter { $0.contentId == item.meta.id }
-            .map(\.progressKey)
-        for key in ledgerKeys {
-            keysToDelete.insert(key)
-        }
-
-        ContinueWatchingDismissStore.dismiss(item)
-        ContinueWatchingDismissStore.dismiss(contentId: item.meta.id)
-
-        _ = WatchProgressLedger.removeContent(id: item.meta.id)
-        ContinueWatchingStore.remove(metaId: item.meta.id)
-        TraktProgressService.forgetLocalPlayback(meta: item.meta)
-        // Simkl owns its paused rows, so the local dismiss only hides the card
-        // on this device. Retire the row on the account as well; it no-ops
-        // unless Simkl is the selected progress source.
-        Task { await SimklProgressService.removePlayback(for: item) }
-        Task { @MainActor in await MdbListProgressService.removePlayback(for: item) }
-        Task { @MainActor in await WeTrakrProgressService.removePlayback(for: item) }
-
-        let keysArray = Array(keysToDelete)
-        if !keysArray.isEmpty {
-            Task { await syncManager.deleteRemoteWatchProgress(keys: keysArray) }
-        }
+        WatchProgressReset.syncManager = syncManager
+        WatchProgressReset.removeFromContinueWatching(item)
     }
 
     private func presentPlayback(
@@ -4761,6 +4724,8 @@ private final class TVHomeFocusWork {
         let cwLandscape: Bool
         let landscapePosters: Bool
         let calendarToday: [NuvioMeta]
+        /// WatchParty: "N new episodes" note in the Continue Watching title.
+        var cwNewEpisodes: Int = 0
     }
     struct CachedVisibleSections {
         let signature: VisibleSectionsSignature
@@ -7600,6 +7565,22 @@ struct TVHomeView: View {
         return section.tileShape
     }
 
+    /// WatchParty: how many Continue Watching cards are fresh episode drops.
+    private var newEpisodeDropCount: Int {
+        guard continueWatchingVisible else { return 0 }
+        return continueWatching.reduce(0) { $0 + ($1.isNewEpisodeDrop ? 1 : 0) }
+    }
+
+    /// WatchParty: "Continue Watching  ·  3 new episodes" banner text.
+    private func continueWatchingTitle(newEpisodes: Int) -> String {
+        let base = L10n.string("home_continue_watching", fallback: "Continue Watching")
+        guard newEpisodes > 0 else { return base }
+        let note = newEpisodes == 1
+            ? L10n.string("wp_new_episodes_one", fallback: "1 new episode")
+            : L10n.format("wp_new_episodes_many", fallback: "%d new episodes", newEpisodes)
+        return base + "  \u{2022}  \u{2728} " + note
+    }
+
     private var visibleSections: [TVHomeSection] {
         let signature = TVHomeFocusWork.VisibleSectionsSignature(
             cwVisible: continueWatchingVisible,
@@ -7613,7 +7594,8 @@ struct TVHomeView: View {
             hideUnreleased: hideUnreleased,
             cwLandscape: continueWatchingLandscape,
             landscapePosters: landscapePosters,
-            calendarToday: homeCalendarToday ? calendarToday.metas : []
+            calendarToday: homeCalendarToday ? calendarToday.metas : [],
+            cwNewEpisodes: newEpisodeDropCount
         )
 
         if let cached = focusWork.cachedVisibleSections, cached.signature == signature {
@@ -7622,7 +7604,7 @@ struct TVHomeView: View {
 
         let resumeSection = TVHomeSection(
             id: TVHomeSection.continueWatchingId,
-            title: L10n.string("home_continue_watching", fallback: "Continue Watching"),
+            title: continueWatchingTitle(newEpisodes: signature.cwNewEpisodes),
             items: continueWatchingMetas,
             posterShape: continueWatchingLandscape ? "landscape" : "poster"
         )

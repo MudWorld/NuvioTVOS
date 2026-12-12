@@ -1822,7 +1822,27 @@ class PlayerViewModel: ObservableObject {
         nextEpisodeAutoHideDeadline = nil
         nextEpisodeAutoPlayDeadline = nil
         isAutoPlayCancelled = false
-        nextEpisode = Self.nextEpisode(after: current, in: episodes)
+        nextEpisode = Self.nextEpisode(
+            after: current,
+            in: episodes,
+            skipping: AnimeFillerService.skippableEpisodeIDs(metaId: activeMeta?.id ?? "", episodes: episodes)
+        )
+        // WatchParty: started without the details page (e.g. Continue
+        // Watching) — load the filler list once, then re-pick the next episode.
+        if AnimeFillerService.isSkipEnabled,
+           let fillerMeta = activeMeta,
+           AnimeFillerService.cachedKinds(metaId: fillerMeta.id, episodes: episodes) == nil {
+            let currentID = current?.id
+            Task { @MainActor [weak self] in
+                _ = await AnimeFillerService.kinds(for: fillerMeta, episodes: episodes)
+                guard let self, self.currentEpisodeVideo?.id == currentID else { return }
+                self.nextEpisode = PlayerViewModel.nextEpisode(
+                    after: self.currentEpisodeVideo,
+                    in: self.seriesEpisodes,
+                    skipping: AnimeFillerService.skippableEpisodeIDs(metaId: fillerMeta.id, episodes: self.seriesEpisodes)
+                )
+            }
+        }
 
         if let meta = activeMeta, let urlString = activeStreamURL, let url = URL(string: urlString) {
             let context = ActivePlaybackContext(
@@ -1937,7 +1957,13 @@ class PlayerViewModel: ObservableObject {
         return expected.key == media.key
     }
 
-    private static func nextEpisode(after current: NuvioVideo?, in episodes: [NuvioVideo]) -> NuvioVideo? {
+    /// `skipping`: WatchParty anime filler/recap episode ids (empty unless
+    /// "Skip Filler Episodes" is on and the title has a filler list).
+    private static func nextEpisode(
+        after current: NuvioVideo?,
+        in episodes: [NuvioVideo],
+        skipping: Set<String> = []
+    ) -> NuvioVideo? {
         guard let current, let index = episodes.firstIndex(where: { $0.id == current.id }) else { return nil }
         let following = episodes.index(after: index)
         guard following < episodes.endIndex else { return nil }
@@ -1945,6 +1971,7 @@ class PlayerViewModel: ObservableObject {
             .suffix(from: following)
             .first { episode in
                 episode.season > 0 &&
+                !skipping.contains(episode.id) &&
                 EpisodeReleasePolicy.shouldSurfaceNextEpisode(
                     watchedSeason: current.season,
                     candidateSeason: episode.season,
@@ -2512,7 +2539,11 @@ class PlayerViewModel: ObservableObject {
         }
         if let episode {
             currentEpisodeVideo = episode
-            nextEpisode = Self.nextEpisode(after: episode, in: seriesEpisodes)
+            nextEpisode = Self.nextEpisode(
+                after: episode,
+                in: seriesEpisodes,
+                skipping: AnimeFillerService.skippableEpisodeIDs(metaId: activeMeta?.id ?? "", episodes: seriesEpisodes)
+            )
             isAutoPlayCancelled = false
             fetchExternalSubtitles(
                 contentId: episode.id,

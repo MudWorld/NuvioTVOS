@@ -39,7 +39,9 @@ final class StreamsRepository: ObservableObject {
         season: Int? = nil,
         episode: Int? = nil
     ) -> String {
-        "\(type)::\(videoId)::\(season.map(String.init) ?? "")::\(episode.map(String.init) ?? "")"
+        // WatchParty: the source language (incl. per-title override) is part of
+        // the key, so switching DE/EN on a title searches again.
+        "\(type)::\(videoId)::\(season.map(String.init) ?? "")::\(episode.map(String.init) ?? "")::\(SourceLanguageMode.mode(forContentId: videoId).rawValue)"
     }
 
     nonisolated static func requestConfigurationMatches(
@@ -135,6 +137,9 @@ final class StreamsRepository: ObservableObject {
         episode: Int? = nil,
         forceRefresh: Bool = false
     ) {
+        // WatchParty: plugins, filters and ranking read the per-title
+        // source language of the title being searched.
+        SourceLanguageOverrideStore.activeContentId = videoId
         let se = (season == nil && episode == nil)
             ? Self.seasonEpisode(fromVideoId: videoId)
             : (season, episode)

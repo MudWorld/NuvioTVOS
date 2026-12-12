@@ -310,6 +310,8 @@ enum SettingsKey {
     static let showAddonLogo = "nuvio.tv.settings.playback.showAddonLogo"
     static let streamBadgePlacement = "nuvio.tv.settings.playback.streamBadgePlacement"
     static let autoPlayNext = "nuvio.tv.settings.playback.autoPlayNext"
+    /// WatchParty: next episode skips anime filler/recap episodes.
+    static let skipAnimeFiller = "watchparty.playback.skipAnimeFiller"
     static let autoPlayNextCountdown = "nuvio.tv.settings.playback.autoPlayNextCountdown"
     static let autoSkipIntro = "nuvio.tv.settings.playback.autoSkipIntro"
     static let autoSkipRecap = "nuvio.tv.settings.playback.autoSkipRecap"
@@ -8398,6 +8400,7 @@ private struct PlaybackSettingsView: View {
     @AppStorage(SettingsKey.showAddonLogo) private var showAddonLogo = false
     @AppStorage(SettingsKey.streamBadgePlacement) private var streamBadgePlacement = StreamBadgePlacement.bottom.rawValue
     @AppStorage(SettingsKey.autoPlayNext) private var autoPlayNext = true
+    @AppStorage(SettingsKey.skipAnimeFiller) private var skipAnimeFiller = false
     @AppStorage(SettingsKey.autoSkipIntro) private var autoSkipIntro = false
     @AppStorage(SettingsKey.autoSkipRecap) private var autoSkipRecap = false
     @AppStorage(SettingsKey.autoSkipOutro) private var autoSkipOutro = false
@@ -8730,6 +8733,17 @@ private struct PlaybackSettingsView: View {
                         fallback: "Play the next episode after the current episode fully ends. You can cancel from the Next Episode prompt."
                     ),
                     isOn: $autoPlayNext,
+                    accentColor: accentColor
+                )
+
+                // WatchParty: anime filler episodes (server list from MyAnimeList data)
+                SettingsToggleRow(
+                    title: L10n.string("wp_skip_filler", fallback: "Skip Filler Episodes"),
+                    subtitle: L10n.string(
+                        "wp_skip_filler_subtitle",
+                        fallback: "For anime, Next Episode jumps over filler and recap episodes"
+                    ),
+                    isOn: $skipAnimeFiller,
                     accentColor: accentColor
                 )
             }

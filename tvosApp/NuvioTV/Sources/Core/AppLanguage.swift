@@ -206,7 +206,19 @@ enum SourceLanguageMode: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
+    /// Effective mode for the title being searched / played right now:
+    /// its per-title override (WatchParty "Sprache pro Titel"), else `global`.
     static var current: SourceLanguageMode {
+        mode(forContentId: SourceLanguageOverrideStore.activeContentId)
+    }
+
+    /// Effective mode for a specific title / episode stream id.
+    static func mode(forContentId contentId: String?) -> SourceLanguageMode {
+        SourceLanguageOverrideStore.override(forContentId: contentId) ?? global
+    }
+
+    /// The device-wide setting, ignoring per-title overrides.
+    static var global: SourceLanguageMode {
         if let raw = UserDefaults.standard.string(forKey: SettingsKey.sourceLanguageMode),
            let mode = SourceLanguageMode(rawValue: raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) {
             return mode
