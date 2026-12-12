@@ -668,7 +668,33 @@ class PlayerViewModel: ObservableObject {
     private var loadWatchdogGeneration: UInt64?
     private var loadWatchdogDiscGraceGranted = false
     /// A source that hasn't started within this long is treated as dead.
+    /// Debrid, torrent/usenet (local engine), disc images and live streams.
     private let loadTimeoutSeconds: UInt64 = 30
+    /// WatchParty: plain HTTP/HLS links that show nothing after 8 s are
+    /// switched to the next source right away (failover already exists).
+    private let directLoadTimeoutSeconds: UInt64 = 8
+
+    /// WatchParty: which startup window applies to this stream URL.
+    private func startupTimeoutSeconds(for urlString: String?) -> UInt64 {
+        guard let urlString,
+              let url = URL(string: urlString),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else { return loadTimeoutSeconds }
+        if isLiveStream || activeMeta?.isSports == true { return loadTimeoutSeconds }
+        let host = (url.host ?? "").lowercased()
+        if host.isEmpty || host == "127.0.0.1" || host == "localhost" || host == "::1" || host.hasSuffix(".local") {
+            return loadTimeoutSeconds
+        }
+        if TorrentEngineManager.shared.activeStreamURL == url || UsenetEngineManager.shared.activeStreamURL == url {
+            return loadTimeoutSeconds
+        }
+        if Self.detectProviderName(url: urlString) != "Direct" { return loadTimeoutSeconds }
+        let path = url.path.lowercased()
+        if path.hasSuffix(".iso") || path.hasSuffix(".img") || path.contains("bdmv") {
+            return loadTimeoutSeconds
+        }
+        return directLoadTimeoutSeconds
+    }
 
     init(
         sessionCoordinator suppliedCoordinator: PlaybackSessionCoordinator? = nil,
@@ -1718,7 +1744,8 @@ class PlayerViewModel: ObservableObject {
             selectedAudio: audioTracks.first(where: { $0.isSelected }),
             preferredAudioLanguage: SubtitleLanguagePreferences.preferredAudioLanguage(meta: activeMeta),
             preferredSubtitleLanguages: preferredLanguages,
-            allowForcedSubtitles: allowForcedSubtitles
+            allowForcedSubtitles: allowForcedSubtitles,
+            subtitlesFollowSourceLanguage: SubtitleLanguagePreferences.followsSourceLanguage()
         ) else { return }
 
         didApplySubtitlePreference = false
@@ -2305,6 +2332,70 @@ class PlayerViewModel: ObservableObject {
         advance()
     }
 
+    // MARK: WatchParty sleep timer
+
+    enum SleepTimerChoice: Hashable {
+        case off
+        case endOfEpisode
+        case minutes(Int)
+    }
+
+    @Published private(set) var sleepTimerChoice: SleepTimerChoice = .off
+    @Published private(set) var sleepTimerDeadline: Date?
+    private var sleepTimerTask: Task<Void, Never>?
+
+    /// Pauses playback after N minutes or at the end of the current episode
+    /// (auto-play of the next episode is cancelled). In a Watch Party only
+    /// this device pauses; the room is not told.
+    func setSleepTimer(_ choice: SleepTimerChoice) {
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+        sleepTimerChoice = choice
+        sleepTimerDeadline = nil
+        switch choice {
+        case .off:
+            return
+        case .minutes(let minutes):
+            let clamped = max(1, minutes)
+            sleepTimerDeadline = Date().addingTimeInterval(Double(clamped) * 60)
+            sleepTimerTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(clamped) * 60 * 1_000_000_000)
+                guard !Task.isCancelled, let self else { return }
+                self.fireSleepTimer()
+            }
+        case .endOfEpisode:
+            cancelAutoPlay()
+            sleepTimerTask = Task { @MainActor [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    guard !Task.isCancelled, let self else { return }
+                    if self.didShutdown { return }
+                    if !self.isAutoPlayCancelled {
+                        self.cancelAutoPlay()
+                    }
+                    let duration = self.time.duration
+                    if duration >= 60, duration - self.time.current <= 3 {
+                        self.fireSleepTimer()
+                        return
+                    }
+                }
+            }
+        }
+    }
+
+    private func fireSleepTimer() {
+        sleepTimerTask = nil
+        sleepTimerChoice = .off
+        sleepTimerDeadline = nil
+        guard !didShutdown, status == .playing else { return }
+        if watchPartyControls != nil {
+            pause(forBackground: true)
+            showControls = true
+        } else {
+            pause()
+        }
+    }
+
     func cancelAutoPlay() {
         isAutoPlayCancelled = true
         nextEpisodeCountdown = nil
@@ -2631,7 +2722,7 @@ class PlayerViewModel: ObservableObject {
             loadWatchdogGeneration = targetGeneration
             loadWatchdogDiscGraceGranted = false
         }
-        let timeoutSeconds = loadTimeoutSeconds
+        let timeoutSeconds = startupTimeoutSeconds(for: targetURL)
         loadWatchdogTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: timeoutSeconds * 1_000_000_000)
             guard !Task.isCancelled, let self,
@@ -5852,7 +5943,8 @@ class PlayerViewModel: ObservableObject {
         selectedAudio: AudioTrack?,
         preferredAudioLanguage: String?,
         preferredSubtitleLanguages: [String],
-        allowForcedSubtitles: Bool
+        allowForcedSubtitles: Bool,
+        subtitlesFollowSourceLanguage: Bool = false
     ) -> AutomaticSubtitlePolicy? {
         if let selectedAudio,
            let preferredAudioLanguage,
@@ -5860,7 +5952,9 @@ class PlayerViewModel: ObservableObject {
             if allowForcedSubtitles {
                 return .forced(language: preferredAudioLanguage)
             }
-            if preferredSubtitleLanguages.isEmpty {
+            // WatchParty: source-language subtitles are only for foreign
+            // audio (OmU); audio already in the wanted language stays clean.
+            if preferredSubtitleLanguages.isEmpty || subtitlesFollowSourceLanguage {
                 return .off
             }
         }
@@ -5884,7 +5978,8 @@ class PlayerViewModel: ObservableObject {
             selectedAudio: audioTracks.first(where: { $0.isSelected }),
             preferredAudioLanguage: SubtitleLanguagePreferences.preferredAudioLanguage(meta: activeMeta),
             preferredSubtitleLanguages: preferredLanguages,
-            allowForcedSubtitles: allowForcedSubtitles
+            allowForcedSubtitles: allowForcedSubtitles,
+            subtitlesFollowSourceLanguage: SubtitleLanguagePreferences.followsSourceLanguage()
         ) else {
             didApplySubtitlePreference = true
             return

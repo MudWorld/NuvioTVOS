@@ -725,7 +725,28 @@ enum SubtitleLanguagePreferences {
         return ordered(primary: primary, secondary: secondary, tertiary: tertiary)
     }
 
+    /// WatchParty: with the subtitle language on "System", subtitles follow
+    /// the stream source language (incl. the per-title DE/EN override).
     static func orderedFromDefaults(defaults: UserDefaults = ProfileSettings.current) -> [String] {
+        let explicit = explicitOrderedFromDefaults(defaults: defaults)
+        guard explicit.isEmpty else { return explicit }
+        return sourceLanguageSubtitleTargets()
+    }
+
+    /// True when the user picked "System", so the list comes from the source language.
+    static func followsSourceLanguage(defaults: UserDefaults = ProfileSettings.current) -> Bool {
+        explicitOrderedFromDefaults(defaults: defaults).isEmpty
+    }
+
+    static func sourceLanguageSubtitleTargets() -> [String] {
+        switch SourceLanguageMode.current {
+        case .germanOnly: return ["German"]
+        case .englishOnly: return ["English"]
+        case .both: return ["German", "English"]
+        }
+    }
+
+    static func explicitOrderedFromDefaults(defaults: UserDefaults = ProfileSettings.current) -> [String] {
         let encoded = defaults.string(forKey: SettingsKey.subtitleLanguages) ?? ""
         if let decoded = decodedLanguages(encoded) {
             return decoded

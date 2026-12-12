@@ -3073,7 +3073,8 @@ struct ContentView: View {
         let store = ProfileSettings.store(for: profileId)
         let quality = store.string(forKey: SettingsKey.smartStreamQuality) ?? "Highest"
         let matchSubtitles = store.object(forKey: SettingsKey.smartSubtitleMatching) as? Bool ?? true
-        let languages = SubtitleLanguagePreferences.orderedFromDefaults(defaults: store)
+        // WatchParty: stream ranking keeps the explicit subtitle choice only.
+        let languages = SubtitleLanguagePreferences.explicitOrderedFromDefaults(defaults: store)
         let cachedOnlyPreference = (store.object(forKey: SettingsKey.cachedOnlyStreams) as? Bool) ?? false
         let cachedOnly = SmartPlaybackSelector.effectiveCachedOnly(
             cachedOnlyPreference,

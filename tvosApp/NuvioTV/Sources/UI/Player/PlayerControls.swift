@@ -715,7 +715,8 @@ struct PlayerControls: View {
             isHoldingSeek: viewModel.isHoldingSeek,
             pendingSeekDelta: viewModel.pendingSeekDelta,
             speedMultiplier: viewModel.seekSpeedMultiplier,
-            seekStepSeconds: viewModel.seekStepSeconds
+            seekStepSeconds: viewModel.seekStepSeconds,
+            playbackRate: Double(viewModel.playbackSpeed.rawValue)
         )
         .overlay(alignment: .top) {
             // Keep the geometry mounted even while a still is unavailable so
@@ -1085,9 +1086,28 @@ private struct PlayerTimelineBar: View {
     let pendingSeekDelta: Double
     var speedMultiplier: Int? = nil
     var seekStepSeconds: Int = PlayerSeekSettings.defaultStep
+    /// WatchParty: current playback speed, for "Ends at".
+    var playbackRate: Double = 1
 
     private var duration: Double {
         max(clock.duration, 0.001)
+    }
+
+    private static let endsAtFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
+
+    /// WatchParty: "Ends at 22:41" (24 h), remaining time divided by speed.
+    private var endsAtText: String? {
+        guard clock.duration >= 60 else { return nil }
+        let rate = playbackRate > 0.01 ? playbackRate : 1
+        let remaining = max(0, clock.duration - targetPosition) / rate
+        let formatter = Self.endsAtFormatter
+        formatter.locale = AppLocaleManager.shared.locale
+        let time = formatter.string(from: Date().addingTimeInterval(remaining))
+        return L10n.format("wp_player_ends_at", fallback: "Ends at %@", time)
     }
 
     private var skipIconName: String {
@@ -1194,6 +1214,11 @@ private struct PlayerTimelineBar: View {
                 HStack(spacing: 10) {
                     Text(PlayerTime.formatted(time: targetPosition))
                     Spacer()
+                    if let endsAtText {
+                        Text(endsAtText)
+                            .font(.system(size: 20, weight: .semibold))
+                        Text("\u{00B7}")
+                    }
                     Text("-" + PlayerTime.formatted(time: max(0, duration - targetPosition)))
                 }
                 .font(.system(size: 22, weight: .bold))
@@ -1684,9 +1709,26 @@ struct PlayerSettingsPanel: View {
         case subtitles = "Subtitles"
         case audio = "Audio"
         case speed = "Speed"
+        case sleep = "Sleep"
         case picture = "Picture"
         case logs = "Logs"
+
+        /// WatchParty: localized label for the new tab, the rest keep theirs.
+        var label: String {
+            self == .sleep ? L10n.string("wp_sleep_timer", fallback: "Sleep Timer") : rawValue
+        }
     }
+
+    /// WatchParty sleep timer options.
+    private static let sleepOptions: [PlayerViewModel.SleepTimerChoice] = [
+        .off, .endOfEpisode, .minutes(30), .minutes(60), .minutes(90)
+    ]
+
+    private static let sleepTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
 
     private enum StyleControl: Hashable {
         case delayMinus, delayPlus
@@ -1719,6 +1761,7 @@ struct PlayerSettingsPanel: View {
         case audio(String)
         case audioControl(AudioControl)
         case speed(Float)
+        case sleep(Int)
         case seekStep(Int)
         case seekPreview
         case loadingStatus
@@ -1742,7 +1785,7 @@ struct PlayerSettingsPanel: View {
         if !viewModel.discTitles.isEmpty {
             tabs.append(.titles)
         }
-        tabs.append(contentsOf: [.subtitles, .audio, .speed, .picture, .logs])
+        tabs.append(contentsOf: [.subtitles, .audio, .speed, .sleep, .picture, .logs])
         return tabs
     }
 
@@ -1767,6 +1810,7 @@ struct PlayerSettingsPanel: View {
                 case .subtitles: subtitlesPage
                 case .audio: audioPage
                 case .speed: speedPage
+                case .sleep: sleepPage
                 case .picture: picturePage
                 case .logs: PlaybackLogsPage()
                 }
@@ -1837,7 +1881,7 @@ struct PlayerSettingsPanel: View {
                         focus = .discTitle(viewModel.selectedDiscTitleId ?? first.id)
                     }
                 } label: {
-                    Text(item.rawValue)
+                    Text(item.label)
                         .font(.system(size: 30, weight: .semibold))
                         .foregroundColor(isSelected || isFocused ? .black : .white.opacity(0.66))
                         .padding(.horizontal, 30)
@@ -2740,6 +2784,64 @@ struct PlayerSettingsPanel: View {
         .focused($focus, equals: .audioControl(focusKey))
         .focusEffectDisabledIfAvailable()
         .disabled(disabled)
+    }
+
+    // MARK: WatchParty sleep timer page
+
+    private func sleepLabel(_ choice: PlayerViewModel.SleepTimerChoice) -> String {
+        switch choice {
+        case .off:
+            return L10n.string("tvos_common_off", fallback: "Off")
+        case .endOfEpisode:
+            return L10n.string("wp_sleep_end_of_episode", fallback: "End of episode")
+        case .minutes(let minutes):
+            return L10n.format("wp_sleep_minutes", fallback: "%d minutes", minutes)
+        }
+    }
+
+    private func sleepCode(_ choice: PlayerViewModel.SleepTimerChoice) -> Int {
+        switch choice {
+        case .off: return 0
+        case .endOfEpisode: return -1
+        case .minutes(let minutes): return minutes
+        }
+    }
+
+    private var sleepPage: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            columnHeader(L10n.string("wp_sleep_timer", fallback: "Sleep Timer"))
+            if let deadline = viewModel.sleepTimerDeadline {
+                Text(
+                    L10n.format(
+                        "wp_sleep_pauses_at",
+                        fallback: "Pauses at %@",
+                        Self.sleepTimeFormatter.string(from: deadline)
+                    )
+                )
+                .font(.system(size: 23, weight: .medium))
+                .foregroundColor(.white.opacity(0.7))
+            } else if viewModel.sleepTimerChoice == .endOfEpisode {
+                Text(L10n.string("wp_sleep_pauses_end", fallback: "Pauses when this episode ends"))
+                    .font(.system(size: 23, weight: .medium))
+                    .foregroundColor(.white.opacity(0.7))
+            }
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 12) {
+                    ForEach(Self.sleepOptions, id: \.self) { option in
+                        simpleRow(
+                            title: sleepLabel(option),
+                            isSelected: viewModel.sleepTimerChoice == option,
+                            focusKey: .sleep(sleepCode(option))
+                        ) {
+                            viewModel.setSleepTimer(option)
+                        }
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+            .focusSection()
+        }
+        .frame(width: 700, alignment: .leading)
     }
 
     private var speedPage: some View {
