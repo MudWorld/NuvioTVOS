@@ -102,7 +102,7 @@ final class WatchPartyAPI {
 
     private func validatedCode(_ code: String) throws -> String {
         let normalized = WatchPartyCode.normalize(code)
-        guard normalized.count == WatchPartyCode.length else { throw WatchPartyAPIError.invalidCode }
+        guard WatchPartyCode.isValid(normalized) else { throw WatchPartyAPIError.invalidCode }
         return normalized
     }
 

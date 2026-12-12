@@ -1707,6 +1707,7 @@ struct PlayerSettingsPanel: View {
     private enum Tab: String, CaseIterable, Hashable {
         case titles = "Titles"
         case subtitles = "Subtitles"
+        case secondSubtitle = "2nd Subtitle"
         case audio = "Audio"
         case speed = "Speed"
         case sleep = "Sleep"
@@ -1715,7 +1716,11 @@ struct PlayerSettingsPanel: View {
 
         /// WatchParty: localized label for the new tab, the rest keep theirs.
         var label: String {
-            self == .sleep ? L10n.string("wp_sleep_timer", fallback: "Sleep Timer") : rawValue
+            switch self {
+            case .sleep: return L10n.string("wp_sleep_timer", fallback: "Sleep Timer")
+            case .secondSubtitle: return L10n.string("wp_second_subtitle", fallback: "2nd Subtitle")
+            default: return rawValue
+            }
         }
     }
 
@@ -1762,6 +1767,7 @@ struct PlayerSettingsPanel: View {
         case audioControl(AudioControl)
         case speed(Float)
         case sleep(Int)
+        case secondary(String)
         case seekStep(Int)
         case seekPreview
         case loadingStatus
@@ -1785,7 +1791,7 @@ struct PlayerSettingsPanel: View {
         if !viewModel.discTitles.isEmpty {
             tabs.append(.titles)
         }
-        tabs.append(contentsOf: [.subtitles, .audio, .speed, .sleep, .picture, .logs])
+        tabs.append(contentsOf: [.subtitles, .secondSubtitle, .audio, .speed, .sleep, .picture, .logs])
         return tabs
     }
 
@@ -1811,6 +1817,7 @@ struct PlayerSettingsPanel: View {
                 case .audio: audioPage
                 case .speed: speedPage
                 case .sleep: sleepPage
+                case .secondSubtitle: secondSubtitlePage
                 case .picture: picturePage
                 case .logs: PlaybackLogsPage()
                 }
@@ -2784,6 +2791,45 @@ struct PlayerSettingsPanel: View {
         .focused($focus, equals: .audioControl(focusKey))
         .focusEffectDisabledIfAvailable()
         .disabled(disabled)
+    }
+
+    // MARK: WatchParty second subtitle page
+
+    private var secondSubtitlePage: some View {
+        let options = viewModel.secondarySubtitleOptions
+        return VStack(alignment: .leading, spacing: 18) {
+            columnHeader(L10n.string("wp_second_subtitle", fallback: "2nd Subtitle"))
+            Text(
+                viewModel.activeEngineKind == .aether
+                    ? L10n.string("wp_second_subtitle_hint_aether", fallback: "Shown at the top. Online subtitles only.")
+                    : L10n.string("wp_second_subtitle_hint", fallback: "Shown at the top, together with the main subtitle.")
+            )
+            .font(.system(size: 23, weight: .medium))
+            .foregroundColor(.white.opacity(0.6))
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 12) {
+                    simpleRow(
+                        title: L10n.string("tvos_common_off", fallback: "Off"),
+                        isSelected: viewModel.secondarySubtitleKey == nil,
+                        focusKey: .secondary("")
+                    ) {
+                        viewModel.selectSecondarySubtitle(nil)
+                    }
+                    ForEach(options) { option in
+                        simpleRow(
+                            title: option.title,
+                            isSelected: viewModel.secondarySubtitleKey == option.id,
+                            focusKey: .secondary(option.id)
+                        ) {
+                            viewModel.selectSecondarySubtitle(option.id)
+                        }
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+            .focusSection()
+        }
+        .frame(width: 900, alignment: .leading)
     }
 
     // MARK: WatchParty sleep timer page

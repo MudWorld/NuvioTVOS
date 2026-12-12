@@ -254,6 +254,8 @@ protocol PlaybackEngineControlling: AnyObject {
     func setAudioProcessing(dialogue: EnhanceDialogueMode, reduceLoud: Bool)
     func selectAudio(_ trackId: Int)
     func selectSubtitle(_ trackId: Int)
+    /// WatchParty: second subtitle at the same time (MPV only; -1 = off).
+    func selectSecondarySubtitle(_ trackId: Int)
     func selectDiscTitle(_ id: Int)
     func addSubtitle(_ subtitle: NuvioSubtitle, select: Bool)
     func addAudioUrl(_ url: String)
@@ -270,6 +272,7 @@ extension PlaybackEngineControlling {
     var selectedDiscTitleId: Int? { nil }
     func setAudioProcessing(dialogue: EnhanceDialogueMode, reduceLoud: Bool) {}
     func selectDiscTitle(_ id: Int) {}
+    func selectSecondarySubtitle(_ trackId: Int) {}
 }
 
 enum PlaybackToggleDirection: Equatable {

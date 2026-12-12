@@ -113,7 +113,11 @@ struct WatchPartyLobbyView: View {
                 // join RPC and realtime connection both finish.
                 if WatchPartyMediaReviewPolicy.needsConfirmation(
                     previewKey: expected, joinedKey: party.media.key
-                ) || WatchPartyCode.normalize(party.code) != pendingJoinCode {
+                ) || (
+                    // WatchParty: a PIN join returns the room's 6-character code.
+                    !WatchPartyCode.isPin(pendingJoinCode ?? "")
+                        && WatchPartyCode.normalize(party.code) != pendingJoinCode
+                ) {
                     reviewRoomID = party.id
                     reviewMediaKey = party.media.key
                     owner.message = "Room content changed since preview. Confirm the current title before choosing a source."
@@ -505,12 +509,12 @@ struct WatchPartyLobbyView: View {
             Spacer(minLength: 16)
 
             HStack {
-                Text("ROOM CODE · 6 CHARACTERS")
+                Text(L10n.string("wp_party_code_or_pin", fallback: "ROOM CODE · 6 CHARACTERS OR 4-DIGIT PIN"))
                     .font(.system(size: 15, weight: .bold, design: .rounded))
                     .tracking(1.2)
                     .foregroundStyle(.white.opacity(0.66))
                 Spacer()
-                Text("\(code.count)/\(WatchPartyCode.length)")
+                Text("\(code.count)/\(WatchPartyCode.isPin(code) ? WatchPartyCode.pinLength : WatchPartyCode.length)")
                     .font(.system(size: 16, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.5))
             }
@@ -782,6 +786,9 @@ struct WatchPartyLobbyView: View {
             }
 
             membersList(room, party: party)
+            if let pin = party.pin, WatchPartyCode.isPin(pin) {
+                roomPinDisplay(pin)
+            }
             roomCodeDisplay(party.code)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -814,6 +821,25 @@ struct WatchPartyLobbyView: View {
             .minimumScaleFactor(0.72)
             .shadow(color: .black.opacity(0.55), radius: 12, y: 5)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// WatchParty: the short PIN others type on their device (valid 2 h).
+    private func roomPinDisplay(_ pin: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L10n.string("wp_party_pin", fallback: "PIN to join"))
+                .font(.system(size: 25, weight: .medium))
+                .foregroundStyle(.white.opacity(0.68))
+            Text(pin.map(String.init).joined(separator: " "))
+                .font(.system(size: 96, weight: .heavy, design: .rounded).monospacedDigit())
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(L10n.string("wp_party_pin_hint", fallback: "Enter it in Watch Party on the other device"))
+                .font(.system(size: 21, weight: .regular))
+                .foregroundStyle(.white.opacity(0.55))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("PIN \(pin)")
     }
 
     private func roomCodeDisplay(_ code: String) -> some View {

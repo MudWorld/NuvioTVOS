@@ -450,7 +450,12 @@ class PlayerViewModel: ObservableObject {
     private var trailerEndConfirmation = TrailerEndConfirmation()
     private var hasClearedDismissalsForCurrentPlaybackSession = false
     var activeMeta: NuvioMeta?
-    private var activeStreamURL: String?
+    private var activeStreamURL: String? {
+        didSet {
+            // WatchParty: a new file has its own tracks; drop the 2nd subtitle.
+            if oldValue != activeStreamURL { resetSecondarySubtitle() }
+        }
+    }
     private var activeSourceID: String?
     private var manualSourceProfileID: String?
     private var didRememberManualSource = false
@@ -2330,6 +2335,66 @@ class PlayerViewModel: ObservableObject {
     func playNextEpisode() {
         guard !isAdvanceInFlight, !isAwaitingStreamStart else { return }
         advance()
+    }
+
+    // MARK: WatchParty second subtitle
+
+    /// MPV: subtitle track id; Aether: external subtitle URL. nil = off.
+    @Published private(set) var secondarySubtitleKey: String?
+    let secondarySubtitleState = SecondarySubtitleState()
+
+    struct SecondarySubtitleOption: Identifiable, Hashable {
+        let id: String
+        let title: String
+    }
+
+    /// Choices for the second subtitle (never the one already shown).
+    var secondarySubtitleOptions: [SecondarySubtitleOption] {
+        if activeEngineKind == .aether {
+            let selectedURLs = Set(subtitles.filter(\.isSelected).map(\.externalFilename))
+            var seen = Set<String>()
+            return availableExternalSubtitles.compactMap { subtitle in
+                guard !selectedURLs.contains(subtitle.url), seen.insert(subtitle.url).inserted else { return nil }
+                let label = subtitle.label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let language = subtitle.language.trimmingCharacters(in: .whitespacesAndNewlines)
+                var title = label.isEmpty ? language : label
+                if !language.isEmpty, !label.isEmpty, !label.localizedCaseInsensitiveContains(language) {
+                    title += " (\(language))"
+                }
+                if let source = subtitle.source, !source.isEmpty { title += " \u{00B7} " + source }
+                return SecondarySubtitleOption(id: subtitle.url, title: title.isEmpty ? subtitle.url : title)
+            }
+        }
+        return subtitles.compactMap { track in
+            guard track.id != "off", !track.isSelected, Int(track.id) != nil else { return nil }
+            let language = track.language.trimmingCharacters(in: .whitespacesAndNewlines)
+            var title = track.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if title.isEmpty { title = language }
+            if !language.isEmpty, !title.localizedCaseInsensitiveContains(language) {
+                title += " (\(language))"
+            }
+            return SecondarySubtitleOption(id: track.id, title: title.isEmpty ? "#\(track.id)" : title)
+        }
+    }
+
+    func selectSecondarySubtitle(_ key: String?) {
+        secondarySubtitleKey = key
+        if activeEngineKind == .aether {
+            if let key {
+                secondarySubtitleState.load(url: key)
+            } else {
+                secondarySubtitleState.clear()
+            }
+        } else {
+            engine.selectSecondarySubtitle(key.flatMap { Int($0) } ?? -1)
+        }
+    }
+
+    private func resetSecondarySubtitle() {
+        guard secondarySubtitleKey != nil else { return }
+        secondarySubtitleKey = nil
+        secondarySubtitleState.clear()
+        engine.selectSecondarySubtitle(-1)
     }
 
     // MARK: WatchParty sleep timer

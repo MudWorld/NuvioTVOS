@@ -80,10 +80,10 @@ final class StreamsDiscoveryTests: XCTestCase {
 
     func testRequestKeyIncludesTypeIdSeasonEpisode() {
         let key = StreamsRepository.requestKey(type: "series", videoId: "tt1:1:2", season: 1, episode: 2)
-        XCTAssertEqual(key, "series::tt1:1:2::1::2")
+        XCTAssertEqual(key, "series::tt1:1:2::1::2::\(SourceLanguageMode.mode(forContentId: "tt1:1:2").rawValue)")
 
         let movieKey = StreamsRepository.requestKey(type: "movie", videoId: "tt99")
-        XCTAssertEqual(movieKey, "movie::tt99::::")
+        XCTAssertEqual(movieKey, "movie::tt99::::::\(SourceLanguageMode.mode(forContentId: "tt99").rawValue)")
     }
 
     func testConfiguredSubtitleManifestURLsIncludeOnlyEnabledInstalledAddons() throws {

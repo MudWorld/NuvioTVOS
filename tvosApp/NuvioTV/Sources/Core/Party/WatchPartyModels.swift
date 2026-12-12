@@ -207,10 +207,13 @@ struct WatchPartyInfo: Codable, Equatable, Sendable {
     var media: WatchPartyMedia
     var playback: WatchPartyPlayback? = nil
     var maxMembers: Int = 3
+    /// WatchParty: 4-digit room PIN (valid 2 h after creation; nil afterwards).
+    var pin: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, code, hostMemberID = "host_member_id", hostOnly = "host_only", media, playback
         case maxMembers = "max_members"
+        case pin
     }
 }
 
@@ -224,7 +227,8 @@ extension WatchPartyInfo {
             hostOnly: try c.decodeIfPresent(Bool.self, forKey: .hostOnly) ?? false,
             media: try c.decode(WatchPartyMedia.self, forKey: .media),
             playback: try c.decodeIfPresent(WatchPartyPlayback.self, forKey: .playback),
-            maxMembers: try c.decodeIfPresent(Int.self, forKey: .maxMembers) ?? 3
+            maxMembers: try c.decodeIfPresent(Int.self, forKey: .maxMembers) ?? 3,
+            pin: try c.decodeIfPresent(String.self, forKey: .pin)
         )
     }
 }
@@ -302,15 +306,29 @@ enum WatchPartyFailure: Equatable {
 
 enum WatchPartyCode {
     static let length = 6
+    /// WatchParty: rooms can also be joined with their 4-digit PIN.
+    static let pinLength = 4
     private static let alphabet = Set("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+    private static let digits = Set("0123456789")
 
     static func normalize(_ input: String) -> String {
-        String(input.uppercased().filter { alphabet.contains($0) })
+        // Up to 4 digits (incl. 0/1, which room codes never use) stay a PIN.
+        let compact = input.uppercased().filter { !$0.isWhitespace && $0 != "-" }
+        if !compact.isEmpty, compact.count <= pinLength, compact.allSatisfy({ digits.contains($0) }) {
+            return String(compact)
+        }
+        return String(input.uppercased().filter { alphabet.contains($0) })
     }
 
-    static func isValid(_ input: String) -> Bool { normalize(input).count == length }
+    static func isPin(_ input: String) -> Bool {
+        let code = normalize(input)
+        return code.count == pinLength && code.allSatisfy { digits.contains($0) }
+    }
+
+    static func isValid(_ input: String) -> Bool { normalize(input).count == length || isPin(input) }
 
     static func formatted(_ input: String) -> String {
+        if isPin(input) { return normalize(input) }
         let code = normalize(input)
         guard code.count == length else { return code }
         return "\(code.prefix(3)) \(code.dropFirst(3))"

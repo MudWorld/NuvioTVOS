@@ -2102,6 +2102,18 @@ final class MPVPlayerViewController: UIViewController, PlaybackEngineControlling
         applySubtitleSelection(trackId)
     }
 
+    /// WatchParty: mpv draws the secondary subtitle itself (top of the picture).
+    func selectSecondarySubtitle(_ trackId: Int) {
+        guard mpv != nil else { return }
+        if trackId < 0 {
+            setStringProperty("secondary-sid", "no")
+        } else {
+            setStringProperty("secondary-sub-visibility", "yes")
+            var id = Int64(trackId)
+            mpv_set_property(mpv, "secondary-sid", MPV_FORMAT_INT64, &id)
+        }
+    }
+
     private func applySubtitleSelection(_ trackId: Int) {
         guard mpv != nil else { return }
         if trackId < 0 {

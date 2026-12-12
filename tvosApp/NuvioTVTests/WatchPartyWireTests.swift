@@ -63,5 +63,10 @@ final class WatchPartyWireTests: XCTestCase {
         XCTAssertTrue(WatchPartyCode.isValid("abc 234"))
         XCTAssertFalse(WatchPartyCode.isValid("ABC2345"))
         XCTAssertEqual(WatchPartyCode.normalize("01ILO!"), "L")
+        // WatchParty: 4-digit PIN (0 and 1 allowed).
+        XCTAssertEqual(WatchPartyCode.normalize("1 024"), "1024")
+        XCTAssertTrue(WatchPartyCode.isValid("1024"))
+        XCTAssertTrue(WatchPartyCode.isPin("1024"))
+        XCTAssertFalse(WatchPartyCode.isValid("102"))
     }
 }

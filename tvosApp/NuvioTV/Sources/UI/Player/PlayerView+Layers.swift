@@ -104,6 +104,15 @@ extension PlayerView {
                 )
                 .offset(y: viewModel.showScenePanel ? -430 : 0)
                 .ignoresSafeArea(edges: viewModel.postPlayState.isVisible ? [] : .all)
+
+                // WatchParty: second subtitle (Aether draws only one track).
+                if viewModel.secondarySubtitleKey != nil, !viewModel.postPlayState.isVisible {
+                    SecondarySubtitleOverlay(
+                        state: viewModel.secondarySubtitleState,
+                        playback: aetherController.subtitleOverlayState,
+                        subtitleDelaySeconds: Double(viewModel.subtitleDelayMs) / 1000.0
+                    )
+                }
             } else {
                 MPVSubtitleOverlay(
                     translation: viewModel.playerController.subtitleTranslationState,
