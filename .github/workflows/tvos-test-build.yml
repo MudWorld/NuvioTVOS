@@ -1,0 +1,77 @@
+# Unsigned WatchParty Apple TV IPA and unit tests on GitHub's own Mac runners (free for this public
+# repository), with the same steps as codemagic.yaml. Nothing is published, the IPA is only an artifact.
+# Starts with a push to the branch test-tvos:
+#   git push fork HEAD:test-tvos
+name: Build Test IPA (tvOS)
+
+on:
+  push:
+    branches: [test-tvos]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tvos-test-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+
+jobs:
+  ipa:
+    name: WatchParty Apple TV unsigned IPA
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk appletvos --show-sdk-version
+
+      - name: Install Tuist (pinned in mise.toml)
+        uses: jdx/mise-action@v2
+
+      - name: Build unsigned IPA
+        run: bash scripts/build-ipa.sh
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v7
+        with:
+          name: watchparty-appletv-${{ github.run_number }}
+          path: build-ipa/NuvioTV-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+  tests:
+    name: Unit tests
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Install Tuist (pinned in mise.toml)
+        uses: jdx/mise-action@v2
+
+      - name: Generate Xcode project
+        run: cd tvosApp && tuist generate --no-open
+
+      - name: Run tvOS unit tests
+        env:
+          NUVIO_TEST_ARTIFACTS: ${{ runner.temp }}/nuvio-tests
+          NUVIO_DERIVED_DATA: ${{ runner.temp }}/NuvioTVDerivedData
+        run: bash scripts/test-tvos.sh
+
+      - name: Upload test log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tvos-test-log-${{ github.run_number }}
+          path: ${{ runner.temp }}/nuvio-tests/*.*
+          if-no-files-found: ignore
+          retention-days: 7
