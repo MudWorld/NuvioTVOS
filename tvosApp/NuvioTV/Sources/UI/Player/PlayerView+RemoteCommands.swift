@@ -19,6 +19,15 @@ extension PlayerView {
             }
             .onExitCommand {
                 PlaybackTimelineRecorder.record(.backPressed, engine: viewModel.activeEngineKind)
+                if let notice = friendsStore.currentNotice, notice.isActionable {
+                    if let invite = notice.invite {
+                        Task { await friendsStore.declineInvite(invite) }
+                    } else {
+                        friendsStore.dismissCurrentNotice()
+                    }
+                    focusRemoteInput()
+                    return
+                }
                 if viewModel.isSceneDetailVisible {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         viewModel.closeSceneDetail()

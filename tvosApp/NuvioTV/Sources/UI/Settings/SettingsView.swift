@@ -1730,8 +1730,10 @@ private struct SettingsCategoryPillBackground: ViewModifier {
 private struct WatchPartyAccountGroup: View {
     let accentColor: Color
     @ObservedObject private var account = WatchPartyAccount.shared
+    @ObservedObject private var friendsStore = FriendsStore.shared
     @State private var invite: String?
     @State private var showingLogin = false
+    @State private var showingFriendsSettings = false
 
     var body: some View {
         SettingsGroup(title: "WatchParty-Konto", subtitle: "Synchronisiert alle 10 Minuten, beim Pausieren oder Schließen eines Videos und beim Verlassen der App") {
@@ -1743,6 +1745,19 @@ private struct WatchPartyAccountGroup: View {
                         : account.pendingRelaunch ? "Neue Daten da – App neu öffnen"
                         : account.lastError ?? (account.lastSync == nil ? "Automatisch" : "Alles synchronisiert")
                 )
+                if friendsStore.isAvailable {
+                    SettingsActionRow(
+                        title: L10n.string("friends_settings_title", fallback: "Freunde-Einstellungen"),
+                        subtitle: L10n.string("friends_settings_subtitle", fallback: "Sichtbarkeit, geteilte Merkliste und Mitteilungen"),
+                        value: L10n.string("action_open", fallback: "Öffnen"),
+                        accentColor: accentColor
+                    ) {
+                        showingFriendsSettings = true
+                    }
+                    .sheet(isPresented: $showingFriendsSettings) {
+                        FriendsSettingsView(onDismiss: { showingFriendsSettings = false })
+                    }
+                }
                 SettingsActionRow(title: "Jetzt synchronisieren", subtitle: "Änderungen hochladen und neue Daten holen", value: "Sync", accentColor: accentColor) {
                     Task { await account.syncNow() }
                 }

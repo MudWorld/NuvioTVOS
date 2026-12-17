@@ -41,6 +41,8 @@ extension PlayerView {
             settingsPanelLayer
             sidePanelLayer
             debugOverlayLayer
+            friendNoticeLayer
+                .zIndex(25)
         }
     }
 
@@ -221,6 +223,7 @@ extension PlayerView {
                     && !viewModel.isSceneDetailVisible
                     && viewModel.sidePanel == nil
                     && !viewModel.postPlayState.isVisible
+                    && !(friendsStore.currentNotice?.isActionable ?? false)
                     && !viewModel.isHoldingSeek
                     && viewModel.pendingSeekDelta == 0
                     && (!viewModel.showControls || viewModel.isScrubbing || viewModel.isTimelineFocused)
@@ -253,6 +256,7 @@ extension PlayerView {
                 && viewModel.sidePanel == nil
                 && !viewModel.isScrubbing
                 && !viewModel.postPlayState.isVisible
+                && !(friendsStore.currentNotice?.isActionable ?? false)
                 && (!viewModel.showControls || viewModel.isTimelineFocused),
                 isNextEpisodeFocused: nextEpisodeFocused,
                 isCancelAutoPlayFocused: cancelAutoPlayFocused,
@@ -306,6 +310,11 @@ extension PlayerView {
             && !viewModel.controlsAutoHideSuspended
             && !isWakingFromBackground
             && !isLoadingOverlayVisible
+    }
+
+    @ViewBuilder
+    var friendNoticeLayer: some View {
+        FriendNoticeOverlay(store: friendsStore)
     }
 
     @ViewBuilder
@@ -423,6 +432,7 @@ extension PlayerView {
                     && !viewModel.showScenePanel
                     && !viewModel.isSceneDetailVisible
                     && !viewModel.postPlayState.isVisible
+                    && !(friendsStore.currentNotice?.isActionable ?? false)
                     && viewModel.sidePanel == nil
             )
             .focused($remoteInputFocused)

@@ -80,6 +80,8 @@ struct DetailsScreen: View {
     @State private var didHandleInitialStreamPicker = false
     @State private var expandedComment: TraktCommentReview?
     @State private var showingMdbListRating = false
+    @State private var showingShareToFriends = false
+    @ObservedObject private var friendsStore = FriendsStore.shared
     /// Set while an episode card's context menu is up. tvOS hands the Menu press
     /// that dismisses the menu to this screen as well, and without this the
     /// screen would treat it as Back and return to Home.
@@ -289,6 +291,9 @@ struct DetailsScreen: View {
                     showMdbListRating: false,
                     onRateClick: { showingMdbListRating = true },
                     onShareClick: { shareContent(viewModel.uiState.meta!) },
+                    onShareToFriends: (WatchPartyConfiguration.isEnabled && friendsStore.isAvailable) ? {
+                        showingShareToFriends = true
+                    } : nil,
                     onTrailerClick: { resumeFrom in openTrailer(for: viewModel.uiState.meta!, resumeFrom: resumeFrom) },
                     onOpenTitle: { contentId, contentType in
                         onOpenTitle?(contentId, contentType)
@@ -319,7 +324,7 @@ struct DetailsScreen: View {
                 // While the stream picker is open it sits on top as a full-screen
                 // overlay; disable the details content so the focus engine can't
                 // route focus to the (hidden) buttons behind it.
-                .disabled(isStreamPickerPresented || expandedComment != nil || isSmartPlaybackPending || isResolvingDebrid || isPreparingPlayback || isPreparingInitialPlayback)
+                .disabled(isStreamPickerPresented || expandedComment != nil || showingShareToFriends || isSmartPlaybackPending || isResolvingDebrid || isPreparingPlayback || isPreparingInitialPlayback)
                 #else
                 MobileDetailsContent(
                     uiState: viewModel.uiState,
@@ -411,11 +416,18 @@ struct DetailsScreen: View {
         // own onExitCommand and bubbles to the app shell, which backs out to
         // Home or suspends the app. Catching it here closes just the picker,
         // and otherwise behaves like the regular back action.
+        .sheet(isPresented: $showingShareToFriends) {
+            if let meta = viewModel.uiState.meta {
+                ShareToFriendsSheet(meta: meta, onDismiss: { showingShareToFriends = false })
+            }
+        }
         .onExitCommand {
             if isEpisodeMenuPresented {
                 // The context menu consumed this press to close itself; it
                 // reaches here anyway. Swallow it so Details stays put.
                 isEpisodeMenuPresented = false
+            } else if showingShareToFriends {
+                showingShareToFriends = false
             } else if expandedComment != nil {
                 expandedComment = nil
             } else if isPreparingInitialPlayback {
@@ -3699,6 +3711,7 @@ struct TvDetailsContent: View {
     var showMdbListRating: Bool = false
     var onRateClick: (() -> Void)? = nil
     let onShareClick: () -> Void
+    var onShareToFriends: (() -> Void)? = nil
     let onTrailerClick: (Double?) -> Void
     var onOpenTitle: ((String, String) -> Void)? = nil
     var onOpenProduction: ((MetaCompany) -> Void)? = nil
@@ -4015,6 +4028,10 @@ struct TvDetailsContent: View {
             onRateClick: onRateClick != nil ? {
                 stopBackgroundTrailer(manual: false)
                 onRateClick?()
+            } : nil,
+            onShareToFriends: onShareToFriends != nil ? {
+                stopBackgroundTrailer(manual: false)
+                onShareToFriends?()
             } : nil,
             onTrailerClick: {
                 presentFullscreenTrailer()
@@ -5053,7 +5070,7 @@ private struct TvDetailsLogo: View {
 /// (tvOS doesn't auto-focus the primary button when the details content swaps in
 /// after the async load — see `TvDetailsContent`).
 private enum DetailsActionFocus: Hashable {
-    case play, party, watchlist, watched, resetProgress, sourceLanguage, rate, trailer
+    case play, party, watchlist, watched, resetProgress, sourceLanguage, rate, shareToFriends, trailer
 }
 
 private enum DetailsCastHeaderFocus: Hashable {
@@ -5078,6 +5095,7 @@ private struct TvDetailsActionRow: View {
     var mdbListUserRating: Int? = nil
     var showMdbListRating: Bool = false
     var onRateClick: (() -> Void)? = nil
+    var onShareToFriends: (() -> Void)? = nil
     let onTrailerClick: () -> Void
     var onBack: (() -> Void)? = nil
     var focus: FocusState<DetailsActionFocus?>.Binding
@@ -5194,6 +5212,22 @@ private struct TvDetailsActionRow: View {
                     focus: focus,
                     tag: .sourceLanguage,
                     action: onSourceLanguageClick,
+                    onFocus: onFocus,
+                    onBack: onBack
+                )
+                .disabled(entryLocked)
+            }
+
+            if let onShareToFriends {
+                TvDetailsActionButton(
+                    title: nil,
+                    systemName: "paperplane.fill",
+                    accessibilityLabel: L10n.string("friends_share_button", fallback: "Send to Friends"),
+                    accessibilityHint: L10n.string("friends_share_button_hint", fallback: "Recommend this title to friends or add to a shared watchlist"),
+                    isPrimary: false,
+                    focus: focus,
+                    tag: .shareToFriends,
+                    action: onShareToFriends,
                     onFocus: onFocus,
                     onBack: onBack
                 )

@@ -383,6 +383,16 @@ extension PlayerView {
                     focusRemoteInput()
                 }
             }
+            .onChange(of: friendsStore.currentNotice?.isActionable ?? false) { wasActionable, isActionable in
+                if isActionable {
+                    remoteInputFocused = false
+                    nextEpisodeFocused = false
+                    cancelAutoPlayFocused = false
+                    skipSegmentFocused = false
+                } else if wasActionable && !viewModel.showControls {
+                    focusRemoteInput()
+                }
+            }
     }
 
     private func configureEpisodeControls() {

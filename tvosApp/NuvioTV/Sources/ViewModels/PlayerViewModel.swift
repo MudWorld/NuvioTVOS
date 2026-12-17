@@ -180,6 +180,11 @@ class PlayerViewModel: ObservableObject {
             if case .error = status, oldValue != status {
                 PlaybackTimelineRecorder.record(.playbackError, engine: activeEngineKind)
             }
+            if status == .playing || status == .paused {
+                reportFriendsActivityIfNeeded()
+            } else if status == .ended {
+                FriendsStore.shared.stopPlayback()
+            }
             guard case .error(let message) = status,
                   ProfileSettings.current.bool(forKey: SettingsKey.playbackDiagnostics) else { return }
             // Polling can assign the same error repeatedly. Bound diagnostic work
@@ -410,6 +415,7 @@ class PlayerViewModel: ObservableObject {
         didSet {
             if hasRenderedFirstFrame && !oldValue {
                 PlaybackTimelineRecorder.record(.playbackStarted, engine: activeEngineKind)
+                reportFriendsActivityIfNeeded()
             }
         }
     }
@@ -4538,6 +4544,7 @@ class PlayerViewModel: ObservableObject {
         }
         postPlayController.stop()
         sceneCoordinator.resetSession()
+        FriendsStore.shared.stopPlayback()
         status = .idle
         PlaybackTimelineRecorder.record(.playbackStopped, engine: activeEngineKind)
     }
@@ -4610,6 +4617,7 @@ class PlayerViewModel: ObservableObject {
 
     private func recordCommittedSeek(to target: Double, previous: Double, duration: Double) {
         if target < previous - 0.5 { handleRewind(from: previous, to: target) }
+        reportFriendsActivityIfNeeded()
         if let source = activeStreamURL.flatMap(URL.init(string:)) {
             let generation = sessionCoordinator.loadGeneration
             Task { @MainActor [weak self] in
@@ -7850,6 +7858,25 @@ class PlayerViewModel: ObservableObject {
             isGenuinelyPlaying: isGenuinelyPlaying,
             isBelowCompletionBoundary: isBelowCompletionBoundary,
             hasReachedResumeTarget: resumeTargetReached
+        )
+    }
+
+    private func reportFriendsActivityIfNeeded() {
+        guard !didShutdown,
+              hasLoaded,
+              !isStandalonePlaybackSession,
+              (hasRenderedFirstFrame || isLiveStream),
+              (status == .playing || status == .paused),
+              let meta = activeMeta else { return }
+        let numbers = meta.isSeries ? resolvedEpisodeNumbers : nil
+        FriendsStore.shared.reportPlayback(
+            meta: meta,
+            episode: currentEpisodeVideo,
+            season: numbers?.season,
+            episodeNumber: numbers?.episode,
+            positionSeconds: clock.position,
+            durationSeconds: clock.duration,
+            paused: status == .paused
         )
     }
 

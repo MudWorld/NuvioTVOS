@@ -284,12 +284,12 @@ private enum DetailsReturnDestination {
 }
 
 enum TVTab: Hashable, Identifiable, CaseIterable {
-    case profile, home, party, search, library, calendar, liveTV, settings
+    case profile, home, party, friends, search, library, calendar, liveTV, settings
     case collection(CollectionHomeID)
 
     static var allCases: [Self] {
         var tabs: [Self] = [.profile, .home]
-        if WatchPartyConfiguration.isEnabled { tabs.append(.party) }
+        if WatchPartyConfiguration.isEnabled { tabs += [.party, .friends] }
         tabs += [.search, .library]
         if isCalendarEnabled { tabs.append(.calendar) }
         if LiveTVStore.hasPlaylists { tabs.append(.liveTV) }
@@ -312,6 +312,7 @@ enum TVTab: Hashable, Identifiable, CaseIterable {
         case .liveTV: return "LiveTV"
         case .settings: return "Settings"
         case .party: return "Watch Party"
+        case .friends: return "Friends"
         case .collection(let id): return "Collection:\(id.key)"
         }
     }
@@ -325,6 +326,7 @@ enum TVTab: Hashable, Identifiable, CaseIterable {
         case .liveTV: return L10n.string("tvos_livetv_title", fallback: "Live TV")
         case .settings: return L10n.string("nav_settings", fallback: "Settings")
         case .party: return "Watch Party"
+        case .friends: return L10n.string("friends_tab_title", fallback: "Friends")
         case .collection: return L10n.string("tmdb_collections_title", fallback: "Collections")
         }
     }
@@ -338,6 +340,7 @@ enum TVTab: Hashable, Identifiable, CaseIterable {
         case .liveTV: return "tv"
         case .settings: return "gearshape"
         case .party: return "person.2.fill"
+        case .friends: return "person.3.fill"
         case .collection: return "rectangle.stack.fill"
         }
     }
@@ -472,6 +475,7 @@ struct ContentView: View {
     @StateObject private var releaseUpdateService = ReleaseUpdateService()
     @EnvironmentObject private var atvloadlyService: AtvloadlyService
     @StateObject private var announcementService = AnnouncementService()
+    @ObservedObject private var friendsStore = FriendsStore.shared
     // Owned here (not inside TVHomeView) so the Home catalog + focused card
     // survive the details/player push, which tears TVHomeView down. Returning
     // then restores the exact card instead of reloading and jumping to the top.
@@ -603,6 +607,16 @@ struct ContentView: View {
             }
 
             AtvloadlyNoticeCountdownDriver(release: atvloadlyNoticeRelease)
+
+            if WatchPartyConfiguration.isEnabled,
+               resolvedInitialScreen,
+               !activeScreen.isPlayer,
+               activeScreen != .login,
+               activeScreen != .profileSelection,
+               !isPreparingProfile {
+                FriendNoticeOverlay(store: friendsStore)
+                    .zIndex(950)
+            }
         }
         // Resolve every @AppStorage in the app against the active profile's
         // settings suite, so each profile keeps its own theme, layout, playback
@@ -704,6 +718,19 @@ struct ContentView: View {
             Task { await announcementService.checkIfNeeded() }
             if WatchPartyConfiguration.isEnabled {
                 watchPartyOwner.attach(authManager: authManager, profiles: profileViewModel)
+                friendsStore.attach(authManager: authManager, profileViewModel: profileViewModel, watchPartyOwner: watchPartyOwner)
+                friendsStore.startWatchPartyForCurrentPlayback = { [weak watchPartyOwner] in
+                    guard let watchPartyOwner,
+                          let player = RemoteControlService.shared.player else { return nil }
+                    if let existing = watchPartyOwner.service?.session?.party?.id {
+                        return existing
+                    }
+                    await watchPartyOwner.createRoomForCurrentPlayback(
+                        using: player,
+                        isCurrentPlayerSurface: { true }
+                    )
+                    return watchPartyOwner.service?.session?.party?.id
+                }
             }
             syncManager.attach(authManager: authManager, profileViewModel: profileViewModel)
             WatchProgressReset.syncManager = syncManager
@@ -753,6 +780,10 @@ struct ContentView: View {
                     activeScreen = .profileSelection
                 }
             }
+        }
+        .onChange(of: friendsStore.pendingJoin?.id) { _, _ in
+            guard let pending = friendsStore.pendingJoin else { return }
+            joinWatchPartyFromFriend(pending)
         }
         .onReceive(authManager.$authState.receive(on: RunLoop.main)) { state in
             syncManager.authStateChanged(state)
@@ -2280,6 +2311,45 @@ struct ContentView: View {
         }
     }
 
+    private func joinWatchPartyFromFriend(_ pending: PendingFriendJoin) {
+        friendsStore.clearPendingJoin()
+        guard WatchPartyConfiguration.isEnabled,
+              let service = watchPartyOwner.service else { return }
+        creatingParty = false
+        choosingPartySource = false
+        partyLaunchID = UUID()
+        partyLaunchTask?.cancel()
+        partyLaunchTask = nil
+        if activeScreen.isPlayer {
+            watchPartyOwner.finishPlayback()
+            playbackPartyID = nil
+        }
+        selectedTab = .party
+        activeScreen = .main
+
+        let normalized = WatchPartyCode.normalize(pending.code)
+        if let existing = service.session?.party,
+           WatchPartyCode.normalize(existing.code) == normalized {
+            return
+        }
+
+        let mark = UUID()
+        partyLaunchID = mark
+        partyLaunchTask = Task { @MainActor in
+            defer { if partyLaunchID == mark { partyLaunchTask = nil } }
+            if service.session?.party != nil {
+                try? await service.leave(endForEveryone: false)
+            }
+            guard !Task.isCancelled, partyLaunchID == mark else { return }
+            do {
+                try await service.join(code: normalized)
+            } catch {
+                guard partyLaunchID == mark, !Task.isCancelled else { return }
+                watchPartyOwner.message = L10n.string("friends_error_no_party", fallback: "No watch party is running")
+            }
+        }
+    }
+
     private func chooseWatchPartySharedSource(_ stream: WatchPartyStream) {
         guard WatchPartyConfiguration.isEnabled, activeScreen == .main, selectedTab == .party,
               partyLaunchTask == nil, let service = watchPartyOwner.service,
@@ -2452,6 +2522,7 @@ struct ContentView: View {
         }
 
         PictureInPictureManager.shared.onDidStopPiPWithoutRestoring = {
+            FriendsStore.shared.stopPlayback()
             if watchPartyOwner.owns(PictureInPictureManager.shared.activeCoordinator) {
                 watchPartyOwner.finishPlayback()
                 return
@@ -4179,6 +4250,7 @@ private struct TVMainTabView: View {
     @AppStorage(SettingsKey.discoverLocation) private var discoverLocation = "Search"
     @AppStorage(SettingsKey.showCalendarTab) private var showCalendarTab = true
     @ObservedObject private var liveTVStore = LiveTVStore.shared
+    @ObservedObject private var friendsStore = FriendsStore.shared
     @AppStorage(SettingsKey.searchStyle) private var searchStyle = "Netflix"
     @AppStorage("nuvio.keyboard.detectedLayout") private var detectedKeyboardMode: TVOSKeyboardLayoutMode = .linear
     @AppStorage(SettingsKey.profileName) private var settingsProfileName = "WatchParty User"
@@ -4421,6 +4493,9 @@ private struct TVMainTabView: View {
                 partyTabContent
                     .tabItem { Label(TVTab.party.title, systemImage: TVTab.party.symbol) }
                     .tag(TVTab.party)
+                friendsTabContent
+                    .tabItem { friendsTabLabel }
+                    .tag(TVTab.friends)
             }
             searchTab
                 .tabItem { Label(TVTab.search.title, systemImage: TVTab.search.symbol) }
@@ -4449,6 +4524,32 @@ private struct TVMainTabView: View {
             guard let url = URL(string: channel.streamURL) else { return }
             onPlayCloudFile(url, channel.playbackMeta)
         }
+    }
+
+    @ViewBuilder
+    private var friendsTabLabel: some View {
+        let count = friendsStore.badgeCount
+        Label(
+            count > 0 ? "\(TVTab.friends.title) (\(count))" : TVTab.friends.title,
+            systemImage: TVTab.friends.symbol
+        )
+    }
+
+    @ViewBuilder
+    private var friendsTabContent: some View {
+        FriendsView(
+            store: friendsStore,
+            onOpenProfile: {
+                if !isAuthenticated || sessionNeedsReauthentication {
+                    onSignIn()
+                } else {
+                    onSwitchProfile()
+                }
+            },
+            onOpenTitle: { contentId, contentType in
+                onNavigateToDetails(contentId, contentType)
+            }
+        )
     }
 
     @ViewBuilder
@@ -4485,6 +4586,11 @@ private struct TVMainTabView: View {
             if WatchPartyConfiguration.isEnabled {
                 Tab(TVTab.party.title, systemImage: TVTab.party.symbol, value: TVTab.party) {
                     partyTabContent
+                }
+                Tab(value: TVTab.friends) {
+                    friendsTabContent
+                } label: {
+                    friendsTabLabel
                 }
             }
             Tab(TVTab.search.title, systemImage: TVTab.search.symbol, value: TVTab.search) {
@@ -4727,6 +4833,10 @@ private final class TVHomeFocusWork {
         let calendarToday: [NuvioMeta]
         /// WatchParty: "N new episodes" note in the Continue Watching title.
         var cwNewEpisodes: Int = 0
+        var friendsRecCount: Int = 0
+        var friendsRecFirstId: String? = nil
+        var friendsWatchCount: Int = 0
+        var friendsWatchFirstId: String? = nil
     }
     struct CachedVisibleSections {
         let signature: VisibleSectionsSignature
@@ -5021,6 +5131,7 @@ struct TVHomeView: View {
 
     @State private var localTitlesSection: TVHomeSection?
     @State private var jellyfinSections: [TVHomeSection] = []
+    @ObservedObject private var friendsStore = FriendsStore.shared
     @State private var isLoading = true
     @State private var profileGateFailedLoadIdentity: TVHomeContentIdentity?
     @State private var focusedMeta: NuvioMeta?
@@ -5809,6 +5920,9 @@ struct TVHomeView: View {
         .onChange(of: isActive) { oldVal, active in
             if !oldVal && active && !isFullScreenOverlayPresented {
                 checkAndTriggerAutoRefresh()
+                if collectionHome == nil {
+                    Task { await friendsStore.refreshHomeIfStale(force: false) }
+                }
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -7596,7 +7710,11 @@ struct TVHomeView: View {
             cwLandscape: continueWatchingLandscape,
             landscapePosters: landscapePosters,
             calendarToday: homeCalendarToday ? calendarToday.metas : [],
-            cwNewEpisodes: newEpisodeDropCount
+            cwNewEpisodes: newEpisodeDropCount,
+            friendsRecCount: collectionHome == nil && friendsStore.isAvailable ? friendsStore.home.recommended.count : 0,
+            friendsRecFirstId: collectionHome == nil && friendsStore.isAvailable ? friendsStore.home.recommended.first?.media.metaID : nil,
+            friendsWatchCount: collectionHome == nil && friendsStore.isAvailable ? friendsStore.home.watchlists.count : 0,
+            friendsWatchFirstId: collectionHome == nil && friendsStore.isAvailable ? friendsStore.home.watchlists.first?.media.metaID : nil
         )
 
         if let cached = focusWork.cachedVisibleSections, cached.signature == signature {
@@ -7621,11 +7739,29 @@ struct TVHomeView: View {
             items: calendarToday.metas,
             posterShape: continueWatchingLandscape ? "landscape" : "poster"
         )
+        var friendsSections: [TVHomeSection] = []
+        if collectionHome == nil, friendsStore.isAvailable {
+            if !friendsStore.home.recommended.isEmpty {
+                friendsSections.append(TVHomeSection(
+                    id: TVHomeSection.friendsRecommendedId,
+                    title: L10n.string("friends_home_recommended", fallback: "Recommended by your friends"),
+                    items: friendsStore.home.recommended.map { $0.media.meta }
+                ))
+            }
+            if !friendsStore.home.watchlists.isEmpty {
+                friendsSections.append(TVHomeSection(
+                    id: TVHomeSection.friendsWatchlistsId,
+                    title: L10n.string("friends_home_watchlists", fallback: "On your friends' watchlists"),
+                    items: friendsStore.home.watchlists.map { $0.media.meta }
+                ))
+            }
+        }
         let pinnedSections = ((continueWatching.isEmpty || !continueWatchingVisible) ? [] : [resumeSection])
             + ((upcomingMetas.isEmpty || !continueWatchingVisible) ? [] : [upcomingSection])
             + ((calendarToday.isEmpty || !homeCalendarToday) ? [] : [calendarTodaySection])
             + [localTitlesSection].compactMap { $0 }
             + jellyfinSections
+            + friendsSections
         let allSections = collectionHome == nil ? pinnedSections + store.sections : store.sections
 
         let result: [TVHomeSection]
@@ -9345,6 +9481,8 @@ struct TVHomeSection: Identifiable {
     static let localTitlesId = "local_titles"
     static let jellyfinId = "jellyfin_titles"
     static let jellyfinLibraryIdPrefix = "jellyfin_library_"
+    static let friendsRecommendedId = "friends_recommended"
+    static let friendsWatchlistsId = "friends_watchlists"
     static func jellyfinLibraryId(serverID: String, libraryID: String) -> String {
         "\(jellyfinLibraryIdPrefix)\(serverID):\(libraryID)"
     }
@@ -10815,6 +10953,8 @@ final class TVHomeStore: ObservableObject {
             TVHomeSection.upcomingId,
             TVHomeSection.localTitlesId,
             TVHomeSection.jellyfinId,
+            TVHomeSection.friendsRecommendedId,
+            TVHomeSection.friendsWatchlistsId,
         ]
         let row = sections.first {
             !skippedIds.contains($0.id) && $0.collectionFolders.isEmpty

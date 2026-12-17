@@ -18,6 +18,7 @@ import Combine
 
 struct PlayerView: View {
     @StateObject var viewModel: PlayerViewModel
+    @ObservedObject var friendsStore = FriendsStore.shared
     @Environment(\.scenePhase) var scenePhase
 
     let url: URL
