@@ -56,7 +56,7 @@ struct FriendDetailView: View {
             store.activeFriendChatID = friend.id
             focusedControl = currentFriend.activity != nil && currentFriend.canAsk ? "ask-join" : "chat-input"
             Task {
-                await store.loadMessages(friendID: friend.id, loadOlder: false)
+                _ = await store.loadMessages(friendID: friend.id, loadOlder: false)
                 await store.loadSharedList(friendID: friend.id)
                 await store.loadProfile(friendID: friend.id)
             }
@@ -73,7 +73,7 @@ struct FriendDetailView: View {
         ) {
             Button(L10n.string("friends_remove_confirm", fallback: "Remove Friend"), role: .destructive) {
                 Task {
-                    await store.removeFriendOrRequest(userID: friend.id)
+                    _ = await store.removeFriendOrRequest(userID: friend.id)
                     onDismiss()
                 }
             }

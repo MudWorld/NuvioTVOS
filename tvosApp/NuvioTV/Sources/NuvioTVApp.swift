@@ -608,15 +608,7 @@ struct ContentView: View {
 
             AtvloadlyNoticeCountdownDriver(release: atvloadlyNoticeRelease)
 
-            if WatchPartyConfiguration.isEnabled,
-               resolvedInitialScreen,
-               !activeScreen.isPlayer,
-               activeScreen != .login,
-               activeScreen != .profileSelection,
-               !isPreparingProfile {
-                FriendNoticeOverlay(store: friendsStore)
-                    .zIndex(950)
-            }
+            friendNoticeOverlayLayer
         }
         // Resolve every @AppStorage in the app against the active profile's
         // settings suite, so each profile keeps its own theme, layout, playback
@@ -713,77 +705,9 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             watchPartyOwner.resumeAfterForeground()
         }
-        .onAppear {
-            Task { await releaseUpdateService.checkIfNeeded() }
-            Task { await announcementService.checkIfNeeded() }
-            if WatchPartyConfiguration.isEnabled {
-                watchPartyOwner.attach(authManager: authManager, profiles: profileViewModel)
-                friendsStore.attach(authManager: authManager, profileViewModel: profileViewModel, watchPartyOwner: watchPartyOwner)
-                friendsStore.startWatchPartyForCurrentPlayback = { [weak watchPartyOwner] in
-                    guard let watchPartyOwner,
-                          let player = RemoteControlService.shared.player else { return nil }
-                    if let existing = watchPartyOwner.service?.session?.party?.id {
-                        return existing
-                    }
-                    await watchPartyOwner.createRoomForCurrentPlayback(
-                        using: player,
-                        isCurrentPlayerSurface: { true }
-                    )
-                    return watchPartyOwner.service?.session?.party?.id
-                }
-            }
-            syncManager.attach(authManager: authManager, profileViewModel: profileViewModel)
-            WatchProgressReset.syncManager = syncManager
-            WatchPartyAccount.shared.authManager = authManager
-            ICloudSettingsSyncManager.shared.start()
-            setupPictureInPicture()
-            guard !resolvedInitialScreen else { return }
-            resolvedInitialScreen = true
-            // Skip the login gate if a session was restored or the user has
-            // previously chosen to continue without an account.
-            if !authManager.shouldShowLoginGate {
-                // Auto-select-last-profile (Settings → Profile) skips the
-                // who's-watching stop on launch; navigation is otherwise
-                // driven only by an explicit pick via `profileChosen`.
-                let autoSelectLast = (UserDefaults.standard.object(
-                    forKey: SettingsKey.profileAutoSelectLast
-                ) as? Bool) ?? (ProfileSettings.current.object(
-                    forKey: SettingsKey.profileAutoSelectLast
-                ) as? Bool) ?? true
-                // Signed in with the startup pull still running, so real
-                // profiles are expected to land shortly and the local
-                // placeholder must not be mistaken for the account.
-                let awaitingRealProfiles = authManager.isAuthenticated
-                    && AuthConfig.isConfigured
-                    && syncManager.isPullingAccountProfiles
-                if awaitingRealProfiles, hasOnlyLocalGuestPlaceholder {
-                    // Nothing real to show or enter yet — a restored Keychain
-                    // session can outlive missing/corrupt local profile data.
-                    // Gate that startup pull exactly like a fresh login instead
-                    // of auto-entering the local Guest.
-                    awaitingPostLoginSync = true
-                    enterMainAfterPostLoginSync = autoSelectLast
-                    activeScreen = .profileSelection
-                } else if autoSelectLast,
-                          let activeProfile = profileViewModel.activeProfile,
-                          !activeProfile.isPinProtected,
-                          !(awaitingRealProfiles && isGuestPlaceholder(activeProfile)) {
-                    beginProfileGate()
-                    activeScreen = .main
-                    resumePendingDeepLinkIfPossible()
-                } else {
-                    // Profiles are already on disk, so the picker can be shown
-                    // right away and refreshes itself when the pull lands. This
-                    // is the ordinary cold launch: waiting behind the sync
-                    // screen every time taught nothing the picker didn't
-                    // already know.
-                    activeScreen = .profileSelection
-                }
-            }
-        }
+        .onAppear(perform: handleRootAppear)
         .onChange(of: friendsStore.pendingJoin?.id) { _, _ in
-            guard let pending = friendsStore.pendingJoin else { return }
-            joinWatchPartyFromFriend(pending)
+            handlePendingFriendJoin()
         }
         .onReceive(authManager.$authState.receive(on: RunLoop.main)) { state in
             syncManager.authStateChanged(state)
@@ -845,6 +769,96 @@ struct ContentView: View {
                 break
             }
         }
+    }
+
+    @ViewBuilder
+    private var friendNoticeOverlayLayer: some View {
+        if WatchPartyConfiguration.isEnabled,
+           resolvedInitialScreen,
+           !activeScreen.isPlayer,
+           activeScreen != .login,
+           activeScreen != .profileSelection,
+           !isPreparingProfile {
+            FriendNoticeOverlay(store: friendsStore)
+                .zIndex(950)
+        }
+    }
+
+    private func handleRootAppear() {
+        Task { await releaseUpdateService.checkIfNeeded() }
+        Task { await announcementService.checkIfNeeded() }
+        attachFriendsStore()
+        syncManager.attach(authManager: authManager, profileViewModel: profileViewModel)
+        WatchProgressReset.syncManager = syncManager
+        WatchPartyAccount.shared.authManager = authManager
+        ICloudSettingsSyncManager.shared.start()
+        setupPictureInPicture()
+        guard !resolvedInitialScreen else { return }
+        resolvedInitialScreen = true
+        // Skip the login gate if a session was restored or the user has
+        // previously chosen to continue without an account.
+        if !authManager.shouldShowLoginGate {
+            // Auto-select-last-profile (Settings → Profile) skips the
+            // who's-watching stop on launch; navigation is otherwise
+            // driven only by an explicit pick via `profileChosen`.
+            let autoSelectLast = (UserDefaults.standard.object(
+                forKey: SettingsKey.profileAutoSelectLast
+            ) as? Bool) ?? (ProfileSettings.current.object(
+                forKey: SettingsKey.profileAutoSelectLast
+            ) as? Bool) ?? true
+            // Signed in with the startup pull still running, so real
+            // profiles are expected to land shortly and the local
+            // placeholder must not be mistaken for the account.
+            let awaitingRealProfiles = authManager.isAuthenticated
+                && AuthConfig.isConfigured
+                && syncManager.isPullingAccountProfiles
+            if awaitingRealProfiles, hasOnlyLocalGuestPlaceholder {
+                // Nothing real to show or enter yet — a restored Keychain
+                // session can outlive missing/corrupt local profile data.
+                // Gate that startup pull exactly like a fresh login instead
+                // of auto-entering the local Guest.
+                awaitingPostLoginSync = true
+                enterMainAfterPostLoginSync = autoSelectLast
+                activeScreen = .profileSelection
+            } else if autoSelectLast,
+                      let activeProfile = profileViewModel.activeProfile,
+                      !activeProfile.isPinProtected,
+                      !(awaitingRealProfiles && isGuestPlaceholder(activeProfile)) {
+                beginProfileGate()
+                activeScreen = .main
+                resumePendingDeepLinkIfPossible()
+            } else {
+                // Profiles are already on disk, so the picker can be shown
+                // right away and refreshes itself when the pull lands. This
+                // is the ordinary cold launch: waiting behind the sync
+                // screen every time taught nothing the picker didn't
+                // already know.
+                activeScreen = .profileSelection
+            }
+        }
+    }
+
+    private func attachFriendsStore() {
+        guard WatchPartyConfiguration.isEnabled else { return }
+        watchPartyOwner.attach(authManager: authManager, profiles: profileViewModel)
+        friendsStore.attach(authManager: authManager, profileViewModel: profileViewModel, watchPartyOwner: watchPartyOwner)
+        friendsStore.startWatchPartyForCurrentPlayback = { [weak watchPartyOwner] in
+            guard let watchPartyOwner,
+                  let player = RemoteControlService.shared.player else { return nil }
+            if let existing = watchPartyOwner.service?.session?.party?.id {
+                return existing
+            }
+            await watchPartyOwner.createRoomForCurrentPlayback(
+                using: player,
+                isCurrentPlayerSurface: { true }
+            )
+            return watchPartyOwner.service?.session?.party?.id
+        }
+    }
+
+    private func handlePendingFriendJoin() {
+        guard let pending = friendsStore.pendingJoin else { return }
+        joinWatchPartyFromFriend(pending)
     }
 
     /// Mirrors the cold-start profile decision when returning to the foreground.
