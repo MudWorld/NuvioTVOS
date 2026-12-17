@@ -125,6 +125,8 @@ final class FriendsTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         var prefs = FriendsPreferences()
+        XCTAssertFalse(prefs.enabledOnTv)
+        prefs.enabledOnTv = true
         prefs.notifyOnline = false
         prefs.quietWhileWatching = false
         prefs.mutedFriends = ["u9"]
@@ -132,6 +134,28 @@ final class FriendsTests: XCTestCase {
 
         let loaded = FriendsPreferences.load(from: defaults)
         XCTAssertEqual(loaded, prefs)
+        XCTAssertTrue(loaded.enabledOnTv)
+    }
+
+    func testPreferencesLenientDecodeDefaultsEnabledOnTvToFalse() throws {
+        let legacyJSON = """
+        {
+          "notifyMessages": false,
+          "notifyOnline": true,
+          "notifyWatching": true,
+          "notifyInvites": true,
+          "notifyRecommendations": false,
+          "quietWhileWatching": false,
+          "mutedFriends": ["f-muted"]
+        }
+        """
+        let decoded = try JSONDecoder().decode(FriendsPreferences.self, from: Data(legacyJSON.utf8))
+        XCTAssertFalse(decoded.enabledOnTv)
+        XCTAssertFalse(decoded.notifyMessages)
+        XCTAssertTrue(decoded.notifyOnline)
+        XCTAssertFalse(decoded.notifyRecommendations)
+        XCTAssertFalse(decoded.quietWhileWatching)
+        XCTAssertEqual(decoded.mutedFriends, ["f-muted"])
     }
 
     func testQuietPeriodsCooldowns() {

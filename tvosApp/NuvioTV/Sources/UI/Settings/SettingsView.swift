@@ -1745,10 +1745,10 @@ private struct WatchPartyAccountGroup: View {
                         : account.pendingRelaunch ? "Neue Daten da – App neu öffnen"
                         : account.lastError ?? (account.lastSync == nil ? "Automatisch" : "Alles synchronisiert")
                 )
-                if friendsStore.isAvailable {
+                if friendsStore.isAccountEligible {
                     SettingsActionRow(
                         title: L10n.string("friends_settings_title", fallback: "Freunde-Einstellungen"),
-                        subtitle: L10n.string("friends_settings_subtitle", fallback: "Sichtbarkeit, geteilte Merkliste und Mitteilungen"),
+                        subtitle: L10n.string("friends_settings_subtitle", fallback: "Freundesliste auf diesem TV, Sichtbarkeit und Mitteilungen"),
                         value: L10n.string("action_open", fallback: "Öffnen"),
                         accentColor: accentColor
                     ) {

@@ -42,12 +42,18 @@ final class FriendsStore: ObservableObject {
         didSet {
             if preferences != oldValue {
                 preferences.save()
+                if preferences.enabledOnTv != oldValue.enabledOnTv {
+                    evaluateEnvironment()
+                }
             }
         }
     }
     @Published private(set) var currentNotice: FriendNotice?
     @Published private(set) var pendingJoin: PendingFriendJoin?
     @Published private(set) var isLoading = false
+    /// Signed into a WatchParty full account on Profile 1 (eligible for activity reporting & settings).
+    @Published private(set) var isAccountEligible = false
+    /// True when `isAccountEligible` AND `preferences.enabledOnTv` is turned on for this Apple TV.
     @Published private(set) var isAvailable = false
     @Published private(set) var isSignedIn = false
     @Published private(set) var isMainProfile = false
@@ -91,6 +97,7 @@ final class FriendsStore: ObservableObject {
     private var didAttach = false
 
     private var activeUserID: String?
+    private var uiLoadedUserID: String?
     private var realtimeClient: RealtimeClientV2?
     private var realtimeChannel: RealtimeChannelV2?
     private var realtimeObservers: [Task<Void, Never>] = []
@@ -206,6 +213,7 @@ final class FriendsStore: ObservableObject {
               AuthConfig.isConfigured else {
             isSignedIn = false
             isMainProfile = false
+            isAccountEligible = false
             isAvailable = false
             resetSessionState()
             return
@@ -223,10 +231,12 @@ final class FriendsStore: ObservableObject {
         let profileIndex = activeProfileRemoteID
         isSignedIn = userID != nil
         isMainProfile = profileIndex == 1
-        let available = (userID != nil) && (profileIndex == 1)
+        let eligible = (userID != nil) && (profileIndex == 1)
+        isAccountEligible = eligible
+        let available = eligible && preferences.enabledOnTv
         isAvailable = available
 
-        guard available, let userID else {
+        guard eligible, let userID else {
             if activeUserID != nil {
                 clearRemotePlaybackActivityIfNeeded()
                 resetSessionState()
@@ -237,6 +247,15 @@ final class FriendsStore: ObservableObject {
         if activeUserID != userID {
             resetSessionState()
             activeUserID = userID
+        }
+
+        guard available else {
+            resetUIState()
+            return
+        }
+
+        if uiLoadedUserID != userID {
+            uiLoadedUserID = userID
             loadCachedHome(for: userID)
             Task { @MainActor in
                 await refreshState()
@@ -249,11 +268,17 @@ final class FriendsStore: ObservableObject {
     }
 
     private func resetSessionState() {
-        disconnectRealtime()
         activityTimer?.invalidate()
         activityTimer = nil
         currentPlayback = nil
+        lastActivityReportAt = .distantPast
         activeUserID = nil
+        resetUIState()
+    }
+
+    private func resetUIState() {
+        disconnectRealtime()
+        uiLoadedUserID = nil
         me = nil
         friends = []
         incoming = []
@@ -388,8 +413,24 @@ final class FriendsStore: ObservableObject {
 
     // MARK: - Settings
 
+    func refreshServerProfileForSettings() async {
+        guard isAccountEligible, let api else { return }
+        let expectedUserID = activeUserID
+        do {
+            let snapshot = try await api.state(avatarURL: currentMainProfileAvatarURL())
+            guard activeUserID == expectedUserID, isAccountEligible else { return }
+            if isAvailable {
+                apply(snapshot: snapshot)
+            } else {
+                me = snapshot.me
+            }
+        } catch {
+            // Keep prior visibility state if a transient fetch fails.
+        }
+    }
+
     func updateServerSettings(visibility: FriendsVisibility? = nil, shareLibrary: Bool? = nil) async -> Bool {
-        guard isAvailable, let api else { return false }
+        guard isAccountEligible, let api else { return false }
         do {
             let updated = try await api.settings(visibility: visibility, shareLibrary: shareLibrary)
             if var current = me {
@@ -661,7 +702,7 @@ final class FriendsStore: ObservableObject {
         durationSeconds: Double,
         paused: Bool
     ) {
-        guard isAvailable else { return }
+        guard isAccountEligible else { return }
         let kind = meta.isSeries ? "series" : "movie"
         let resolvedSeason = season ?? episode?.season
         let resolvedEpisode = episodeNumber ?? episode?.episode
@@ -712,7 +753,7 @@ final class FriendsStore: ObservableObject {
     }
 
     private func sendCurrentActivity() {
-        guard isAvailable, let api, let playback = currentPlayback else { return }
+        guard isAccountEligible, let api, let playback = currentPlayback else { return }
         lastActivityReportAt = Date()
         let deviceID = SyncClientIdentity.current()
         let profileID = activeProfileRemoteID
@@ -1057,7 +1098,8 @@ final class FriendsStore: ObservableObject {
         message: String,
         invite: FriendInvite? = nil
     ) {
-        guard preferences.allows(kind, friendID: friend.userID, watching: isWatchingLocally) else { return }
+        guard isAvailable,
+              preferences.allows(kind, friendID: friend.userID, watching: isWatchingLocally) else { return }
         let initialsSource = (title.isEmpty ? friend.username : title).trimmingCharacters(in: .whitespacesAndNewlines)
         let initials = initialsSource.first.map { String($0).uppercased() } ?? "?"
         let notice = FriendNotice(

@@ -314,7 +314,9 @@ extension PlayerView {
 
     @ViewBuilder
     var friendNoticeLayer: some View {
-        FriendNoticeOverlay(store: friendsStore)
+        if friendsStore.isAvailable {
+            FriendNoticeOverlay(store: friendsStore)
+        }
     }
 
     @ViewBuilder

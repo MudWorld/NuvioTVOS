@@ -482,6 +482,10 @@ struct ContentView: View {
     @StateObject private var homeStore = TVHomeStore()
 
     var body: some View {
+        rootContentWithSync
+    }
+
+    private var rootContent: some View {
         ZStack {
             ProfileScopedRootBackground()
 
@@ -610,170 +614,116 @@ struct ContentView: View {
 
             friendNoticeOverlayLayer
         }
-        // Resolve every @AppStorage in the app against the active profile's
-        // settings suite, so each profile keeps its own theme, layout, playback
-        // preferences, etc. Falls back to the shared store before a profile is picked.
-        .defaultAppStorage(ProfileSettings.store(for: profileViewModel.activeProfile?.id))
-        .environmentObject(releaseUpdateService)
-        .environmentObject(announcementService)
-        // Apply selected app language (locale + L10n catalog) and refresh UI on change.
-        .appliesAppLocale()
-        .onChange(of: profileViewModel.activeProfile?.id) { _, _ in
-            AppLocaleManager.shared.reloadFromProfileStore()
-        }
-        // Backing out of the switch must not leave the cover behind.
-        .onChange(of: isOnProfileSelection) { _, isSelecting in
-            if isSelecting, isPreparingProfile {
-                liftProfileGate()
-            }
-        }
-        .onChange(of: selectedTab) { _, tab in
-            partySourceNavigationRevision &+= 1
-            if isPreparingProfile, tab != .home {
-                liftProfileGate(generation: profileGateGeneration)
-            }
-        }
-        .onChange(of: activeScreen) { oldScreen, newScreen in
-            TVHomeDebugTrace.log("app.activeScreen changed from \(oldScreen) to \(newScreen)")
-            if oldScreen.isPlayer, !newScreen.isPlayer,
-               let transitionID = watchPartyOwner.incomingMediaTransition?.id {
-                watchPartyOwner.cancelIncomingMediaTransition(transitionID)
-            }
-            if oldScreen != newScreen, !newScreen.isPlayer, partyLaunchTask != nil {
-                partyLaunchID = UUID(); partyLaunchTask?.cancel(); partyLaunchTask = nil
-            }
-        }
-        .onChange(of: visibleAppNotice?.id) { _, noticeID in
-            if noticeID != nil { appNoticeFocusRequestGeneration &+= 1 }
-        }
-        .overlay {
-            if partyLaunchTask != nil {
-                VStack(spacing: 24) {
-                    ProgressView("Preparing Watch Party…")
-                    Button("Cancel") {
-                        partyLaunchID = UUID(); partyLaunchTask?.cancel(); partyLaunchTask = nil
-                        creatingParty = false; choosingPartySource = false
-                        selectedTab = .party; activeScreen = .main
-                    }
-                }
-                .padding(50)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
-            }
-        }
-        .background(Color.black.ignoresSafeArea())
-        // Safety net for the Menu button while an overlay is up. During the
-        // overlay's insert animation focus is briefly in limbo (the tab view is
-        // disabled, the overlay hasn't taken focus yet); a Menu press then finds
-        // no `.onExitCommand` handler and tvOS quits the app. This root handler
-        // catches those stray presses and dismisses the overlay instead. When
-        // focus is settled inside Details/Player their own handler fires first,
-        // so this only kicks in for the in-between frames.
-        .onExitCommand(perform: visibleAppNotice != nil
-            ? dismissVisibleAppNotice
-            : (isOverlayPresented ? dismissOverlay : nil))
-        .sheet(item: $presentedAppNoticeDetails, onDismiss: {
-            appNoticeFocusRequestGeneration &+= 1
-        }) {
-            AppNoticeDetailsSheet(notice: $0)
-        }
-        .onChange(of: watchPartyOwner.presentation?.id) { old, new in
-            if old == nil, let new, activeScreen.isPlayer, playbackPartyID == nil {
-                // InSight adopted the already-playing PlayerViewModel. Keep its view identity stable.
-                playbackPartyID = new
-            }
-            if let old, old == playbackPartyID, new == nil {
-                playbackPartyID = nil
-                let keepPlayer = watchPartyOwner.consumePreservePlayerAfterRoomExit()
-                if activeScreen.isPlayer, !keepPlayer {
-                    activeScreen = .main; selectedTab = WatchPartyConfiguration.isEnabled ? .party : .home
+    }
+
+    @ViewBuilder
+    private var partyLaunchOverlay: some View {
+        if partyLaunchTask != nil {
+            VStack(spacing: 24) {
+                ProgressView("Preparing Watch Party…")
+                Button("Cancel") {
+                    partyLaunchID = UUID(); partyLaunchTask?.cancel(); partyLaunchTask = nil
+                    creatingParty = false; choosingPartySource = false
+                    selectedTab = .party; activeScreen = .main
                 }
             }
+            .padding(50)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
         }
-        .onChange(of: watchPartyOwner.incomingMediaTransition?.id) { _, transitionID in
-            handleIncomingMediaTransitionChange(transitionID)
-        }
-        .onReceive(authManager.contextWillChange.merge(with: profileViewModel.contextWillChange)) { _ in
-            partyDetailsOrigin = nil
-            partyLaunchID = UUID()
-            partyLaunchTask?.cancel(); partyLaunchTask = nil
-            creatingParty = false; choosingPartySource = false
-        }
-        .onOpenURL(perform: handleDeepLink)
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-            watchPartyOwner.suspendForInactivity()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            watchPartyOwner.resumeAfterForeground()
-        }
-        .onAppear(perform: handleRootAppear)
-        .onChange(of: friendsStore.pendingJoin?.id) { _, _ in
-            handlePendingFriendJoin()
-        }
-        .onReceive(authManager.$authState.receive(on: RunLoop.main)) { state in
-            syncManager.authStateChanged(state)
-            if state == .signedOut, profileViewModel.activeProfile?.id != "guest" {
-                profileViewModel.resetForSignedOut()
+    }
+
+    private var rootContentWithEnvironment: some View {
+        rootContent
+            // Resolve every @AppStorage in the app against the active profile's
+            // settings suite, so each profile keeps its own theme, layout, playback
+            // preferences, etc. Falls back to the shared store before a profile is picked.
+            .defaultAppStorage(ProfileSettings.store(for: profileViewModel.activeProfile?.id))
+            .environmentObject(releaseUpdateService)
+            .environmentObject(announcementService)
+            // Apply selected app language (locale + L10n catalog) and refresh UI on change.
+            .appliesAppLocale()
+            .overlay { partyLaunchOverlay }
+            .background(Color.black.ignoresSafeArea())
+            // Safety net for the Menu button while an overlay is up. During the
+            // overlay's insert animation focus is briefly in limbo (the tab view is
+            // disabled, the overlay hasn't taken focus yet); a Menu press then finds
+            // no `.onExitCommand` handler and tvOS quits the app. This root handler
+            // catches those stray presses and dismisses the overlay instead. When
+            // focus is settled inside Details/Player their own handler fires first,
+            // so this only kicks in for the in-between frames.
+            .onExitCommand(perform: visibleAppNotice != nil
+                ? dismissVisibleAppNotice
+                : (isOverlayPresented ? dismissOverlay : nil))
+            .sheet(item: $presentedAppNoticeDetails, onDismiss: {
+                appNoticeFocusRequestGeneration &+= 1
+            }) {
+                AppNoticeDetailsSheet(notice: $0)
             }
-        }
-        .onReceive(syncManager.$isPullingAccountProfiles.receive(on: RunLoop.main)) { pulling in
-            if !pulling, awaitingPostLoginSync {
-                let shouldEnterMain = enterMainAfterPostLoginSync
-                    && authManager.isAuthenticated
-                    && syncManager.profileSyncError == nil
-                    && profileViewModel.activeProfile?.id != "guest"
-                    && profileViewModel.activeProfile?.isPinProtected != true
-                withAnimation(.easeInOut(duration: 0.28)) {
-                    awaitingPostLoginSync = false
-                    enterMainAfterPostLoginSync = false
-                    if shouldEnterMain {
-                        beginProfileGate()
-                        activeScreen = .main
-                        resumePendingDeepLinkIfPossible()
-                    }
+            .onOpenURL(perform: handleDeepLink)
+    }
+
+    private var rootContentWithLifecycle: some View {
+        rootContentWithEnvironment
+            .onAppear(perform: handleRootAppear)
+            .onChange(of: profileViewModel.activeProfile?.id) { _, _ in
+                AppLocaleManager.shared.reloadFromProfileStore()
+            }
+            // Backing out of the switch must not leave the cover behind.
+            .onChange(of: isOnProfileSelection) { _, isSelecting in
+                if isSelecting, isPreparingProfile {
+                    liftProfileGate()
                 }
             }
-        }
-        .onReceive(profileViewModel.$activeProfile.receive(on: RunLoop.main)) { profile in
-            syncManager.activeProfileChanged(profile)
-            guard profile != nil else { return }
-            SMBServerStore.shared.reload()
-            JellyfinServerStore.shared.reload()
-            Task(priority: .utility) {
-                await SMBSessionManager.shared.connectAll()
-                await JellyfinSessionManager.shared.connectAll()
+            .onChange(of: selectedTab) { _, tab in
+                partySourceNavigationRevision &+= 1
+                if isPreparingProfile, tab != .home {
+                    liftProfileGate(generation: profileGateGeneration)
+                }
             }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            switch phase {
-            case .background:
-                WatchPartyExtras.markRunning(false)
+            .onChange(of: activeScreen) { oldScreen, newScreen in
+                handleActiveScreenChange(from: oldScreen, to: newScreen)
+            }
+            .onChange(of: visibleAppNotice?.id) { _, noticeID in
+                if noticeID != nil { appNoticeFocusRequestGeneration &+= 1 }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                handleScenePhaseChange(phase)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
                 watchPartyOwner.suspendForInactivity()
-                backgroundedAt = Date()
-                syncManager.flushPendingPushes()
-                Task { try? await WatchPartyAccount.shared.pushChanges(force: false) }
-            case .active:
-                WatchPartyExtras.markRunning(true)
-                // WatchParty: pick up plugin fixes after the Apple TV slept (repositories older than 30 min)
-                PluginStore.shared.refreshStaleRepositories()
-                if backgroundedAt != nil {
-                    Task.detached(priority: .utility) { await WatchPartyExtras.refreshProviderStatus() }
-                    releaseUpdateService.beginForegroundSession()
-                    announcementService.beginForegroundSession()
-                }
-                Task { await releaseUpdateService.checkIfNeeded() }
-                Task { await announcementService.checkIfNeeded() }
-                syncManager.refreshAccountIfIdle()
-                presentProfileSelectionAfterBackgroundIfNeeded()
-                watchPartyOwner.resumeAfterForeground()
-            default:
-                break
             }
-        }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                watchPartyOwner.resumeAfterForeground()
+            }
+    }
+
+    private var rootContentWithSync: some View {
+        rootContentWithLifecycle
+            .onChange(of: watchPartyOwner.presentation?.id) { old, new in
+                handlePartyPresentationChange(old: old, new: new)
+            }
+            .onChange(of: watchPartyOwner.incomingMediaTransition?.id) { _, transitionID in
+                handleIncomingMediaTransitionChange(transitionID)
+            }
+            .onReceive(authManager.contextWillChange.merge(with: profileViewModel.contextWillChange)) { _ in
+                handleAuthContextWillChange()
+            }
+            .onReceive(authManager.$authState.receive(on: RunLoop.main)) { state in
+                handleAuthStateChange(state)
+            }
+            .onReceive(syncManager.$isPullingAccountProfiles.receive(on: RunLoop.main)) { pulling in
+                handlePostLoginSyncChange(pulling)
+            }
+            .onReceive(profileViewModel.$activeProfile.receive(on: RunLoop.main)) { profile in
+                handleActiveProfileChange(profile)
+            }
+            .modifier(FriendsRootModifier(friendsStore: friendsStore, onJoin: joinWatchPartyFromFriend))
     }
 
     @ViewBuilder
     private var friendNoticeOverlayLayer: some View {
         if WatchPartyConfiguration.isEnabled,
+           friendsStore.isAvailable,
            resolvedInitialScreen,
            !activeScreen.isPlayer,
            activeScreen != .login,
@@ -781,6 +731,101 @@ struct ContentView: View {
            !isPreparingProfile {
             FriendNoticeOverlay(store: friendsStore)
                 .zIndex(950)
+        }
+    }
+
+    private func handleActiveScreenChange(from oldScreen: TVScreen, to newScreen: TVScreen) {
+        TVHomeDebugTrace.log("app.activeScreen changed from \(oldScreen) to \(newScreen)")
+        if oldScreen.isPlayer, !newScreen.isPlayer,
+           let transitionID = watchPartyOwner.incomingMediaTransition?.id {
+            watchPartyOwner.cancelIncomingMediaTransition(transitionID)
+        }
+        if oldScreen != newScreen, !newScreen.isPlayer, partyLaunchTask != nil {
+            partyLaunchID = UUID(); partyLaunchTask?.cancel(); partyLaunchTask = nil
+        }
+    }
+
+    private func handlePartyPresentationChange(old: String?, new: String?) {
+        if old == nil, let new, activeScreen.isPlayer, playbackPartyID == nil {
+            // InSight adopted the already-playing PlayerViewModel. Keep its view identity stable.
+            playbackPartyID = new
+        }
+        if let old, old == playbackPartyID, new == nil {
+            playbackPartyID = nil
+            let keepPlayer = watchPartyOwner.consumePreservePlayerAfterRoomExit()
+            if activeScreen.isPlayer, !keepPlayer {
+                activeScreen = .main; selectedTab = WatchPartyConfiguration.isEnabled ? .party : .home
+            }
+        }
+    }
+
+    private func handleAuthContextWillChange() {
+        partyDetailsOrigin = nil
+        partyLaunchID = UUID()
+        partyLaunchTask?.cancel(); partyLaunchTask = nil
+        creatingParty = false; choosingPartySource = false
+    }
+
+    private func handleAuthStateChange(_ state: AuthState) {
+        syncManager.authStateChanged(state)
+        if state == .signedOut, profileViewModel.activeProfile?.id != "guest" {
+            profileViewModel.resetForSignedOut()
+        }
+    }
+
+    private func handlePostLoginSyncChange(_ pulling: Bool) {
+        guard !pulling, awaitingPostLoginSync else { return }
+        let shouldEnterMain = enterMainAfterPostLoginSync
+            && authManager.isAuthenticated
+            && syncManager.profileSyncError == nil
+            && profileViewModel.activeProfile?.id != "guest"
+            && profileViewModel.activeProfile?.isPinProtected != true
+        withAnimation(.easeInOut(duration: 0.28)) {
+            awaitingPostLoginSync = false
+            enterMainAfterPostLoginSync = false
+            if shouldEnterMain {
+                beginProfileGate()
+                activeScreen = .main
+                resumePendingDeepLinkIfPossible()
+            }
+        }
+    }
+
+    private func handleActiveProfileChange(_ profile: Profile?) {
+        syncManager.activeProfileChanged(profile)
+        guard profile != nil else { return }
+        SMBServerStore.shared.reload()
+        JellyfinServerStore.shared.reload()
+        Task(priority: .utility) {
+            await SMBSessionManager.shared.connectAll()
+            await JellyfinSessionManager.shared.connectAll()
+        }
+    }
+
+    private func handleScenePhaseChange(_ phase: ScenePhase) {
+        switch phase {
+        case .background:
+            WatchPartyExtras.markRunning(false)
+            watchPartyOwner.suspendForInactivity()
+            backgroundedAt = Date()
+            syncManager.flushPendingPushes()
+            Task { try? await WatchPartyAccount.shared.pushChanges(force: false) }
+        case .active:
+            WatchPartyExtras.markRunning(true)
+            // WatchParty: pick up plugin fixes after the Apple TV slept (repositories older than 30 min)
+            PluginStore.shared.refreshStaleRepositories()
+            if backgroundedAt != nil {
+                Task.detached(priority: .utility) { await WatchPartyExtras.refreshProviderStatus() }
+                releaseUpdateService.beginForegroundSession()
+                announcementService.beginForegroundSession()
+            }
+            Task { await releaseUpdateService.checkIfNeeded() }
+            Task { await announcementService.checkIfNeeded() }
+            syncManager.refreshAccountIfIdle()
+            presentProfileSelectionAfterBackgroundIfNeeded()
+            watchPartyOwner.resumeAfterForeground()
+        default:
+            break
         }
     }
 
@@ -856,9 +901,16 @@ struct ContentView: View {
         }
     }
 
-    private func handlePendingFriendJoin() {
-        guard let pending = friendsStore.pendingJoin else { return }
-        joinWatchPartyFromFriend(pending)
+    private struct FriendsRootModifier: ViewModifier {
+        @ObservedObject var friendsStore: FriendsStore
+        let onJoin: (PendingFriendJoin) -> Void
+
+        func body(content: Content) -> some View {
+            content.onChange(of: friendsStore.pendingJoin?.id) { _, _ in
+                guard let pending = friendsStore.pendingJoin else { return }
+                onJoin(pending)
+            }
+        }
     }
 
     /// Mirrors the cold-start profile decision when returning to the foreground.
@@ -4302,6 +4354,9 @@ private struct TVMainTabView: View {
         .onChange(of: liveTVStore.playlists.isEmpty) { _, isEmpty in
             if isEmpty, selectedTab == .liveTV { selectedTab = .home }
         }
+        .onChange(of: friendsStore.isAvailable) { _, available in
+            if !available, selectedTab == .friends { selectedTab = .home }
+        }
         .onAppear {
             // iPad remote: "play this channel on the TV".
             RemoteControlService.shared.playLiveChannel = { channel in
@@ -4507,9 +4562,11 @@ private struct TVMainTabView: View {
                 partyTabContent
                     .tabItem { Label(TVTab.party.title, systemImage: TVTab.party.symbol) }
                     .tag(TVTab.party)
-                friendsTabContent
-                    .tabItem { friendsTabLabel }
-                    .tag(TVTab.friends)
+                if friendsStore.isAvailable {
+                    friendsTabContent
+                        .tabItem { friendsTabLabel }
+                        .tag(TVTab.friends)
+                }
             }
             searchTab
                 .tabItem { Label(TVTab.search.title, systemImage: TVTab.search.symbol) }
@@ -4601,10 +4658,12 @@ private struct TVMainTabView: View {
                 Tab(TVTab.party.title, systemImage: TVTab.party.symbol, value: TVTab.party) {
                     partyTabContent
                 }
-                Tab(value: TVTab.friends) {
-                    friendsTabContent
-                } label: {
-                    friendsTabLabel
+                if friendsStore.isAvailable {
+                    Tab(value: TVTab.friends) {
+                        friendsTabContent
+                    } label: {
+                        friendsTabLabel
+                    }
                 }
             }
             Tab(TVTab.search.title, systemImage: TVTab.search.symbol, value: TVTab.search) {

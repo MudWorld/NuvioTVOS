@@ -11203,7 +11203,7 @@
     "friends_send": "Senden",
     "friends_send_request": "Anfrage senden",
     "friends_sending": "Wird gesendet…",
-    "friends_settings_subtitle": "Sichtbarkeit, geteilte Merkliste und Mitteilungen",
+    "friends_settings_subtitle": "Freundesliste auf diesem TV, Sichtbarkeit und Mitteilungen",
     "friends_settings_title": "Freunde-Einstellungen",
     "friends_share_button": "An Freunde senden",
     "friends_share_button_hint": "Titel an Freunde empfehlen oder auf die gemeinsame Merkliste setzen",
@@ -13522,7 +13522,9 @@
     "tvos_settings_plugins_refresh_all": "Alle aktualisieren",
     "tvos_settings_plugins_refresh_all_subtitle": "Neueste Manifeste und Scraper-Code herunterladen",
     "tvos_settings_plugins_refreshing": "Wird aktualisiert …",
-    "tvos_settings_plugins_sheet_subtitle": "Plugin-Repositorys (manifest.json mit Scrapern) für zusätzliche Streamquellen"
+    "tvos_settings_plugins_sheet_subtitle": "Plugin-Repositorys (manifest.json mit Scrapern) für zusätzliche Streamquellen",
+    "friends_tv_enabled_title": "Freundesliste auf diesem Gerät",
+    "friends_tv_enabled_subtitle": "Wenn ausgeschaltet, werden auf diesem Fernseher kein Freunde-Tab, keine Startseiten-Reihen und keine Hinweise gezeigt. Freunde sehen je nach Sichtbarkeit weiter, was du guckst."
   },
   "el": {
     "sidebar_genres_title": "Είδη",
@@ -15839,7 +15841,7 @@
     "friends_send": "Send",
     "friends_send_request": "Send Request",
     "friends_sending": "Sending…",
-    "friends_settings_subtitle": "Visibility, shared watchlist, and notifications",
+    "friends_settings_subtitle": "Friends list on this TV, visibility, and notifications",
     "friends_settings_title": "Friends Settings",
     "friends_share_button": "Send to Friends",
     "friends_share_button_hint": "Recommend this title to friends or add to a shared watchlist",
@@ -18111,7 +18113,9 @@
     "auto_skip_recap": "Recap",
     "auto_skip_recap_sub": "Skip recap segments automatically.",
     "auto_skip_outro": "Outro / Ending",
-    "auto_skip_outro_sub": "Skip outros and anime endings automatically."
+    "auto_skip_outro_sub": "Skip outros and anime endings automatically.",
+    "friends_tv_enabled_title": "Friends list on this TV",
+    "friends_tv_enabled_subtitle": "When off, the Friends tab, Home rows, and notifications are hidden on this TV. Friends can still see what you are watching depending on your visibility setting."
   },
   "es": {
     "sidebar_genres_title": "Géneros",

@@ -37,16 +37,40 @@ struct FriendsSettingsView: View {
                     .focused($focusedID, equals: "close")
                 }
 
+                deviceEnabledSection
                 visibilitySection
                 librarySection
-                notificationsSection
+                if store.preferences.enabledOnTv {
+                    notificationsSection
+                }
             }
             .padding(44)
         }
         .frame(maxWidth: 960)
         .loginGlassPanel()
-        .onAppear { focusedID = "vis-all" }
+        .onAppear {
+            focusedID = "tv-enabled"
+            Task { await store.refreshServerProfileForSettings() }
+        }
         .onExitCommand(perform: onDismiss)
+    }
+
+    private var deviceEnabledSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            toggleRow(
+                title: L10n.string("friends_tv_enabled_title", fallback: "Friends list on this TV"),
+                subtitle: L10n.string(
+                    "friends_tv_enabled_subtitle",
+                    fallback: "When off, the Friends tab, Home rows, and notifications are hidden on this TV. Friends can still see what you are watching depending on your visibility setting."
+                ),
+                isOn: store.preferences.enabledOnTv,
+                focusKey: "tv-enabled"
+            ) {
+                store.preferences.enabledOnTv.toggle()
+            }
+        }
+        .padding(24)
+        .modifier(LiquidGlassSurface(cornerRadius: 24))
     }
 
     private var visibilitySection: some View {
