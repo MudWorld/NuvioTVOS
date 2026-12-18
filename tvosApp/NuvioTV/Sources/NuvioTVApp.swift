@@ -745,7 +745,7 @@ struct ContentView: View {
         }
     }
 
-    private func handlePartyPresentationChange(old: String?, new: String?) {
+    private func handlePartyPresentationChange(old: UUID?, new: UUID?) {
         if old == nil, let new, activeScreen.isPlayer, playbackPartyID == nil {
             // InSight adopted the already-playing PlayerViewModel. Keep its view identity stable.
             playbackPartyID = new
