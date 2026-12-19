@@ -356,21 +356,58 @@ final class AppLocaleManager: ObservableObject {
         }
     }
 
-    /// Re-read from the current profile store (call on profile switch).
-    /// Keeps device-local language choice intact if set on this Apple TV.
-    func reloadFromProfileStore() {
-        if let local = UserDefaults.standard.string(forKey: Self.storageKey),
-           !local.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            ProfileSettings.current.set(local, forKey: Self.storageKey)
+    /// Re-read from the current profile store (call on app launch, profile switch, and settings sync).
+    /// Keeps device-local language choice intact if set on this Apple TV, and aligns the
+    /// device-local `tmdbFollowAppLanguage` flag for DE/EN without modifying synced `tmdbLanguage`.
+    func reloadFromProfileStore(
+        systemLanguage: String = Locale.preferredLanguages.first ?? "en"
+    ) {
+        let profileStore = ProfileSettings.current
+        let localRaw = UserDefaults.standard.string(forKey: Self.storageKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if let local = localRaw, !local.isEmpty {
+            profileStore.set(local, forKey: Self.storageKey)
             let localLang = AppLanguage.fromStored(local)
             if localLang == .german || localLang == .english {
-                TmdbMetadataLanguage.selectAutomatic(in: ProfileSettings.current)
+                TmdbMetadataLanguage.selectAutomatic(in: profileStore)
             }
             setLanguage(localLang, persist: false, restartApp: false)
             return
         }
-        let stored = ProfileSettings.current.string(forKey: Self.storageKey)
-        setLanguage(AppLanguage.fromStored(stored), persist: false, restartApp: false)
+
+        let storedSource = UserDefaults.standard.string(forKey: SettingsKey.sourceLanguageMode)
+            .flatMap { SourceLanguageMode(rawValue: $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) }
+        if storedSource == .englishOnly {
+            profileStore.set(AppLanguage.english.tag, forKey: Self.storageKey)
+            TmdbMetadataLanguage.selectAutomatic(in: profileStore)
+            setLanguage(.english, persist: false, restartApp: false)
+            return
+        }
+        if storedSource == .germanOnly {
+            profileStore.set(AppLanguage.german.tag, forKey: Self.storageKey)
+            TmdbMetadataLanguage.selectAutomatic(in: profileStore)
+            setLanguage(.german, persist: false, restartApp: false)
+            return
+        }
+
+        let storedRaw = profileStore.string(forKey: Self.storageKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let storedLang = AppLanguage.fromStored(storedRaw)
+        if storedLang == .german || storedLang == .english {
+            TmdbMetadataLanguage.selectAutomatic(in: profileStore)
+            setLanguage(storedLang, persist: false, restartApp: false)
+            return
+        }
+
+        // System app language: if tvOS itself runs in German and this device has not set
+        // a local TMDB follow preference yet, follow German locally instead of staying on
+        // a synced English `tmdbLanguage`.
+        if storedLang == .system,
+           profileStore.object(forKey: SettingsKey.tmdbFollowAppLanguage) == nil,
+           systemLanguage.lowercased().hasPrefix("de") {
+            TmdbMetadataLanguage.selectAutomatic(in: profileStore)
+        }
+        setLanguage(storedLang, persist: false, restartApp: false)
     }
 
     /// Call as early as possible at process start.

@@ -296,10 +296,19 @@ enum TmdbDetailsService {
         }
         // WatchParty: titles and texts in German even when the Apple TV itself runs in English. Following the app
         // language is the tvOS default, so an English device showed every episode and description in English.
+        // Never overwrite an already-saved/synced `tmdbLanguage` or an explicit device-local DE/EN choice.
         let languageFlag = "watchparty.tmdbGermanDefault.v1"
         if !store.bool(forKey: languageFlag) {
             store.set(true, forKey: languageFlag)
-            if TmdbMetadataLanguage.resolvedLanguage(in: store).lowercased().hasPrefix("en") {
+            let localAppLanguage = AppLanguage.fromStored(
+                UserDefaults.standard.string(forKey: SettingsKey.language)
+            )
+            let hasExplicitDeviceLanguage = (localAppLanguage == .german || localAppLanguage == .english)
+            let hasSavedTmdbLanguage = store.string(forKey: SettingsKey.tmdbLanguage)?
+                .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            if !hasExplicitDeviceLanguage,
+               !hasSavedTmdbLanguage,
+               TmdbMetadataLanguage.resolvedLanguage(in: store).lowercased().hasPrefix("en") {
                 TmdbMetadataLanguage.selectManual("de", in: store)
             }
         }

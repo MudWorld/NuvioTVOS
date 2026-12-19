@@ -760,6 +760,7 @@ public class ProfileViewModel: ObservableObject {
             // plist aborts the process on the next unrelated set.
             SimklSyncCache.purgeLegacyPreferenceBlobs(in: ProfileSettings.current)
             self.activeProfile = profile
+            AppLocaleManager.shared.reloadFromProfileStore()
             return
         }
         do {
@@ -775,6 +776,7 @@ public class ProfileViewModel: ObservableObject {
             // plist aborts the process on the next unrelated set.
             SimklSyncCache.purgeLegacyPreferenceBlobs(in: ProfileSettings.current)
             self.activeProfile = profile
+            AppLocaleManager.shared.reloadFromProfileStore()
         } catch {
             print("Failed to load active profile: \(error)")
         }
@@ -1039,6 +1041,7 @@ public class ProfileViewModel: ObservableObject {
         // plist aborts the process on the next unrelated set.
         SimklSyncCache.purgeLegacyPreferenceBlobs(in: ProfileSettings.current)
         activeProfile = profile
+        AppLocaleManager.shared.reloadFromProfileStore()
 
         guard profiles == remoteProfiles, let profile else { return false }
         return profiles.contains(where: { $0.id == profile.id })
@@ -1089,6 +1092,7 @@ public class ProfileViewModel: ObservableObject {
         LibraryStore.setActiveProfile(guest.id)
         WatchedStore.setActiveProfile(guest.id)
         CollectionsStore.setActiveProfile(guest.id)
+        AppLocaleManager.shared.reloadFromProfileStore()
     }
 }
 

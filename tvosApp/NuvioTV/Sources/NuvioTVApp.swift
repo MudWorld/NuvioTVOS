@@ -665,7 +665,7 @@ struct ContentView: View {
     private var rootContentWithLifecycle: some View {
         rootContentWithEnvironment
             .onAppear(perform: handleRootAppear)
-            .onChange(of: profileViewModel.activeProfile?.id) { _, _ in
+            .onChange(of: profileViewModel.activeProfile?.id, initial: true) { _, _ in
                 AppLocaleManager.shared.reloadFromProfileStore()
             }
             // Backing out of the switch must not leave the cover behind.

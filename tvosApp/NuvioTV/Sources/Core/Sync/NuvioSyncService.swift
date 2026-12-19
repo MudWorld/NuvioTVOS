@@ -1449,7 +1449,9 @@ final class NuvioSyncManager: ObservableObject {
                     localProfileId: activeProfile.id
                 )
                 try ensureStillSyncing(profileId: activeProfile.id)
-                if !settingsApplied {
+                if settingsApplied {
+                    AppLocaleManager.shared.reloadFromProfileStore()
+                } else {
                     try await client.pushProfileSettings(
                         session: session,
                         remoteProfileId: remoteProfileId,
