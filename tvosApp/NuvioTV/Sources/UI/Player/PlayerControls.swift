@@ -1447,45 +1447,120 @@ struct SkipSegmentOverlay: View {
     let interval: SkipInterval
     let countdown: Int?
     var isFocused: Bool
+    var targetsPostCredits: Bool = false
 
-    var body: some View {
-        HStack(spacing: 16) {
-            Image(systemName: "forward.end.fill")
-                .font(.system(size: 24, weight: .bold))
-                .foregroundColor(isFocused ? .black : .white)
-                .frame(width: 46, height: 46)
-                .background {
-                    Circle().fill(isFocused ? Color.white : Color.white.opacity(0.14))
-                }
+    @State private var countdownDeadline: Date?
+    @State private var activeCountdownIntervalId: String?
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(interval.label)
-                    .font(.system(size: 26, weight: .bold))
-                    .foregroundColor(.white)
-                Text(detailText)
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundColor(.white.opacity(0.62))
-                    .contentTransition(.numericText())
-            }
+    private static let totalCountdownSeconds: Double = 10.0
+    private static let chipHeight: CGFloat = 76
+    private static let cornerRadius: CGFloat = 20
+    private static let horizontalPadding: CGFloat = 28
+    private static let iconSize: CGFloat = 32
+    private static let iconTextSpacing: CGFloat = 16
+    private static let labelFontSize: CGFloat = 26
+    private static let progressHeight: CGFloat = 4
+    private static let progressHorizontalPadding: CGFloat = 16
 
-            Spacer(minLength: 10)
-        }
-        .padding(.leading, 18)
-        .padding(.trailing, 20)
-        .padding(.vertical, 14)
-        .frame(width: 330)
-        .glassRoundedRect(cornerRadius: 24)
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(isFocused ? AppFocusOutline.color : Color.white.opacity(0.14), lineWidth: isFocused ? AppFocusOutline.width : 1)
-        )
-        .shadow(color: .black.opacity(0.55), radius: 22, x: 0, y: 10)
-        .animation(.easeInOut(duration: 0.18), value: isFocused)
-        .animation(.easeInOut(duration: 0.18), value: countdown)
+    private static let unfocusedContainer = Color(red: 28 / 255, green: 28 / 255, blue: 32 / 255).opacity(0.85)
+    private static let focusedContainer = Color.white.opacity(0.98)
+    private static let darkContent = Color(red: 18 / 255, green: 18 / 255, blue: 20 / 255)
+
+    private var contentColor: Color {
+        isFocused ? Self.darkContent : .white
     }
 
-    private var detailText: String {
-        return "Ends at \(PlayerTime.formatted(time: interval.endTime))"
+    private var showCountdown: Bool {
+        countdown != nil
+    }
+
+    private var barTrackColor: Color {
+        guard showCountdown else { return .clear }
+        return isFocused ? Self.darkContent.opacity(0.14) : Color.white.opacity(0.18)
+    }
+
+    private var barFillColor: Color {
+        guard showCountdown else { return .clear }
+        if isFocused {
+            return AppFocusOutline.color == .white ? Self.darkContent.opacity(0.85) : AppFocusOutline.color
+        }
+        return Color.white.opacity(0.78)
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+
+        HStack(spacing: Self.iconTextSpacing) {
+            Image(systemName: "forward.end.fill")
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundColor(contentColor)
+                .frame(width: Self.iconSize, height: Self.iconSize)
+
+            Text(interval.displayLabel(targetsPostCredits: targetsPostCredits))
+                .font(.system(size: Self.labelFontSize, weight: .semibold))
+                .foregroundColor(contentColor)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, Self.horizontalPadding)
+        .frame(height: Self.chipHeight)
+        .overlay(alignment: .bottom) {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: countdown == nil)) { context in
+                let remainingFraction = remainingProgress(at: context.date)
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(barTrackColor)
+                            .frame(width: geo.size.width, height: Self.progressHeight)
+
+                        Capsule()
+                            .fill(barFillColor)
+                            .frame(width: max(0, geo.size.width * remainingFraction), height: Self.progressHeight)
+                    }
+                }
+                .frame(height: Self.progressHeight)
+            }
+            .padding(.horizontal, Self.progressHorizontalPadding)
+        }
+        .background(isFocused ? Self.focusedContainer : Self.unfocusedContainer, in: shape)
+        .clipShape(shape)
+        .overlay(
+            shape.strokeBorder(
+                isFocused ? Color.white : Color.white.opacity(0.22),
+                lineWidth: isFocused ? 3 : 2
+            )
+        )
+        .scaleEffect(isFocused ? 1.02 : 1.0)
+        .shadow(color: .black.opacity(0.45), radius: 14, x: 0, y: 6)
+        .animation(.easeInOut(duration: 0.16), value: isFocused)
+        .onAppear {
+            syncCountdownTimer()
+        }
+        .onChange(of: interval.id) { _, _ in
+            activeCountdownIntervalId = nil
+            countdownDeadline = nil
+            syncCountdownTimer()
+        }
+        .onChange(of: countdown) { _, _ in
+            syncCountdownTimer()
+        }
+    }
+
+    private func syncCountdownTimer() {
+        guard let seconds = countdown else {
+            countdownDeadline = nil
+            activeCountdownIntervalId = nil
+            return
+        }
+        if activeCountdownIntervalId != interval.id || countdownDeadline == nil {
+            activeCountdownIntervalId = interval.id
+            countdownDeadline = Date().addingTimeInterval(Double(max(seconds, 1)))
+        }
+    }
+
+    private func remainingProgress(at date: Date) -> CGFloat {
+        guard countdown != nil, let deadline = countdownDeadline else { return 0 }
+        let remaining = max(0, deadline.timeIntervalSince(date))
+        return CGFloat(min(1, remaining / Self.totalCountdownSeconds))
     }
 }
 

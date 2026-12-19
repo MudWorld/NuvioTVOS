@@ -77,7 +77,7 @@ final class JellyfinClientTests: XCTestCase {
         XCTAssertEqual(req.value(forHTTPHeaderField: "Content-Type"), "application/json")
         let authHeader = try XCTUnwrap(req.value(forHTTPHeaderField: "Authorization"))
         XCTAssertTrue(authHeader.starts(with: "MediaBrowser "))
-        XCTAssertTrue(authHeader.contains("Client=\"Nuvio\""))
+        XCTAssertTrue(authHeader.contains("Client=\"WatchParty\""))
         XCTAssertTrue(authHeader.contains("Device=\"Apple TV\""))
         XCTAssertTrue(authHeader.contains("DeviceId=\"NuvioTV-AppleTV\""))
         XCTAssertNil(req.value(forHTTPHeaderField: "X-Emby-Authorization"))

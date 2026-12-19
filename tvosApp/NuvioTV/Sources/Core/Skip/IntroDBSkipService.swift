@@ -35,7 +35,7 @@ struct SkipInterval: Identifiable, Equatable {
     /// Outro / credits / ending — paired with the Next Episode card.
     var isEnding: Bool {
         switch type.lowercased() {
-        case "outro", "ed", "credits", "ending", "mixed-ed":
+        case "outro", "ed", "credits", "ending", "mixed-ed", "movie-credits":
             return true
         default:
             return false
@@ -63,15 +63,25 @@ struct SkipInterval: Identifiable, Equatable {
     }
 
     var label: String {
-        switch type.lowercased() {
+        displayLabel(targetsPostCredits: false)
+    }
+
+    func displayLabel(targetsPostCredits: Bool = false) -> String {
+        switch type.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "intro", "op", "opening", "mixed-op":
-            return "Skip Intro"
-        case "outro", "ed", "credits", "ending", "mixed-ed":
-            return "Skip Ending"
+            return L10n.string("wp_skip_intro", fallback: "Intro überspringen")
+        case "outro", "ed", "ending", "mixed-ed", "credits":
+            return targetsPostCredits
+                ? L10n.string("wp_skip_to_post_credits", fallback: "Zur Abspannszene")
+                : L10n.string("wp_skip_ending", fallback: "Ende überspringen")
+        case "movie-credits":
+            return targetsPostCredits
+                ? L10n.string("wp_skip_to_post_credits", fallback: "Zur Abspannszene")
+                : L10n.string("wp_skip_movie_credits", fallback: "Abspann überspringen")
         case "recap":
-            return "Skip Recap"
+            return L10n.string("wp_skip_recap", fallback: "Rückblick überspringen")
         default:
-            return "Skip"
+            return L10n.string("wp_skip_generic", fallback: "Überspringen")
         }
     }
 }

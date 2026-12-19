@@ -749,4 +749,40 @@ final class PostPlayRecommendationTests: XCTestCase {
         XCTAssertEqual(L10n.string("auto_skip_outro", fallback: ""), "Outro / Ending")
         XCTAssertEqual(L10n.string("auto_skip_outro_sub", fallback: ""), "Skip outros and anime endings automatically.")
     }
+
+    func testSkipIntervalDisplayLabelsGermanAndEnglish() {
+        defer {
+            L10n.reload(
+                languageTag: AppLocaleManager.shared.language == .system
+                    ? nil
+                    : AppLocaleManager.shared.language.tag
+            )
+        }
+
+        let intro = SkipInterval(startTime: 10, endTime: 30, type: "intro", provider: "introdb")
+        let recap = SkipInterval(startTime: 0, endTime: 10, type: "recap", provider: "introdb")
+        let outro = SkipInterval(startTime: 500, endTime: 550, type: "outro", provider: "introdb")
+        let movieCredits = SkipInterval(startTime: 5400, endTime: 5700, type: "movie-credits", provider: "introdb")
+        let generic = SkipInterval(startTime: 100, endTime: 120, type: "unknown", provider: "introdb")
+
+        XCTAssertTrue(movieCredits.isEnding)
+
+        L10n.reload(languageTag: "de")
+        XCTAssertEqual(intro.displayLabel(), "Intro überspringen")
+        XCTAssertEqual(recap.displayLabel(), "Rückblick überspringen")
+        XCTAssertEqual(outro.displayLabel(), "Ende überspringen")
+        XCTAssertEqual(outro.displayLabel(targetsPostCredits: true), "Zur Abspannszene")
+        XCTAssertEqual(movieCredits.displayLabel(), "Abspann überspringen")
+        XCTAssertEqual(movieCredits.displayLabel(targetsPostCredits: true), "Zur Abspannszene")
+        XCTAssertEqual(generic.displayLabel(), "Überspringen")
+
+        L10n.reload(languageTag: "en")
+        XCTAssertEqual(intro.displayLabel(), "Skip Intro")
+        XCTAssertEqual(recap.displayLabel(), "Skip Recap")
+        XCTAssertEqual(outro.displayLabel(), "Skip Ending")
+        XCTAssertEqual(outro.displayLabel(targetsPostCredits: true), "Skip to Post-Credits")
+        XCTAssertEqual(movieCredits.displayLabel(), "Skip Credits")
+        XCTAssertEqual(movieCredits.displayLabel(targetsPostCredits: true), "Skip to Post-Credits")
+        XCTAssertEqual(generic.displayLabel(), "Skip")
+    }
 }

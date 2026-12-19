@@ -58,6 +58,7 @@ final class AnnouncementService: ObservableObject {
     private let defaults: UserDefaults
     private let session: URLSession
     private let now: () -> Date
+    private let forceDisabled: Bool
     private var allAnnouncements: [Announcement]
     private var hasLoadedFeed: Bool
     private var inFlightTask: Task<Void, Never>?
@@ -67,12 +68,14 @@ final class AnnouncementService: ObservableObject {
     init(
         defaults: UserDefaults = .standard,
         session: URLSession = .shared,
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        forceDisabled: Bool = false
     ) {
         self.defaults = defaults
         self.session = session
         self.now = now
-        isEnabled = false // WatchParty: no upstream announcement feed
+        self.forceDisabled = forceDisabled
+        isEnabled = forceDisabled ? false : ((defaults.object(forKey: Self.enabledKey) as? Bool) ?? true)
 
         if let cached = Self.validatedCachedFeed(in: defaults) {
             allAnnouncements = cached
@@ -113,11 +116,12 @@ final class AnnouncementService: ObservableObject {
     }
 
     func setEnabled(_ enabled: Bool) {
-        guard enabled != isEnabled else { return }
-        isEnabled = enabled
-        defaults.set(enabled, forKey: Self.enabledKey)
+        let effectiveEnabled = forceDisabled ? false : enabled
+        guard effectiveEnabled != isEnabled else { return }
+        isEnabled = effectiveEnabled
+        defaults.set(effectiveEnabled, forKey: Self.enabledKey)
 
-        if enabled {
+        if effectiveEnabled {
             reevaluateAvailability()
         } else {
             inFlightID = nil

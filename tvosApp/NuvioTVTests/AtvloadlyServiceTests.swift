@@ -43,12 +43,12 @@ final class AtvloadlyServiceTests: XCTestCase {
 
     private static let release = ReleaseUpdateMetadata(
         tagName: "tvos-beta-3.4.7",
-        releaseURLString: "https://github.com/bobsupra/NuvioTVOS/releases/tag/tvos-beta-3.4.7"
+        releaseURLString: "https://github.com/MudWorld/NuvioTVOS/releases/tag/tvos-beta-3.4.7"
     )!
 
     private static let nextRelease = ReleaseUpdateMetadata(
         tagName: "tvos-beta-3.4.8",
-        releaseURLString: "https://github.com/bobsupra/NuvioTVOS/releases/tag/tvos-beta-3.4.8"
+        releaseURLString: "https://github.com/MudWorld/NuvioTVOS/releases/tag/tvos-beta-3.4.8"
     )!
 
     // MARK: - Client
@@ -117,7 +117,7 @@ final class AtvloadlyServiceTests: XCTestCase {
         XCTAssertEqual(AtvloadlyURLProtocolStub.requests.map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")" },
                        ["GET /api/apps", "POST /api/apps/35/source/update"])
         XCTAssertEqual(service.noticeMessage(for: Self.release),
-                       "atvloadly is installing NuvioTV 3.4.7. NuvioTV will close; reopen it in about a minute.")
+                       "atvloadly is installing WatchParty 3.4.7. WatchParty will close; reopen it in about a minute.")
     }
 
     func testInstallStopsWhenNotLinkedToASource() async {
@@ -166,7 +166,7 @@ final class AtvloadlyServiceTests: XCTestCase {
 
         let unknownApp = makeService(bundleIdentifier: "com.other.app")
         await unknownApp.refresh()
-        XCTAssertEqual(unknownApp.statusText, "NuvioTV isn't installed through this atvloadly.")
+        XCTAssertEqual(unknownApp.statusText, "WatchParty isn't installed through this atvloadly.")
     }
 
     // MARK: - Automatic install
@@ -313,7 +313,7 @@ final class AtvloadlyServiceTests: XCTestCase {
     func testCheckNowSkipsTheDailyLimit() async {
         AtvloadlyURLProtocolStub.handler = { request in
             Self.response(for: request, json: """
-            {"tag_name":"tvos-beta-3.4.7","html_url":"https://github.com/bobsupra/NuvioTVOS/releases/tag/tvos-beta-3.4.7","prerelease":false,"draft":false}
+            {"tag_name":"tvos-beta-3.4.7","html_url":"https://github.com/MudWorld/NuvioTVOS/releases/tag/tvos-beta-3.4.7","prerelease":false,"draft":false}
             """)
         }
         let configuration = URLSessionConfiguration.ephemeral

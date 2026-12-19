@@ -47,7 +47,7 @@ final class AuthReauthFlowTests: XCTestCase {
     func testReauthenticationMessage() {
         XCTAssertEqual(
             NuvioSyncManager.reauthenticationMessage,
-            "Your Nuvio session expired. Sign in again to resume syncing."
+            "Your WatchParty session expired. Sign in again to resume syncing."
         )
     }
 

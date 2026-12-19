@@ -474,7 +474,7 @@ struct ContentView: View {
     @StateObject private var libraryViewModel = LibraryViewModel()
     @StateObject private var releaseUpdateService = ReleaseUpdateService()
     @EnvironmentObject private var atvloadlyService: AtvloadlyService
-    @StateObject private var announcementService = AnnouncementService()
+    @StateObject private var announcementService = AnnouncementService(forceDisabled: true)
     @ObservedObject private var friendsStore = FriendsStore.shared
     // Owned here (not inside TVHomeView) so the Home catalog + focused card
     // survive the details/player push, which tears TVHomeView down. Returning

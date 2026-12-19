@@ -12,7 +12,7 @@ import Foundation
 import UIKit
 
 enum NuvioDeviceRegistrationCapability {
-    private static let unsupportedClientMessage = "Unsupported WatchParty client"
+    private static let unsupportedClientMessage = "Unsupported Nuvio client"
 
     static var clientVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
