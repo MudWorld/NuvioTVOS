@@ -1981,4 +1981,9 @@ actor PlaybackStreamCacheServer {
     var concurrencyMetrics: (active: Int, currentMax: Int, configuredMax: Int) {
         (active: activeUpstreamFetches, currentMax: maxConcurrentUpstream, configuredMax: configuredMaxConcurrentUpstream)
     }
+
+    var transportRetryMetrics: (streak: Int, isCoolingDown: Bool) {
+        let coolingDown = transportRetryNotBefore.map { $0 > Date() } ?? false
+        return (streak: transportRetryStreak, isCoolingDown: coolingDown)
+    }
 }

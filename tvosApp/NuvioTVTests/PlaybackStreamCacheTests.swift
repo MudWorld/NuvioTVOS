@@ -4416,8 +4416,18 @@ extension PlaybackStreamCacheTests {
         for _ in 0..<100 where PlaybackStreamCacheURLProtocol.activeRequestCount > 0 {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
-        // Let the server classify the failed transport before adding a competing demand read.
-        try await Task.sleep(nanoseconds: 20_000_000)
+        // Let the server classify the failed transport before adding a competing demand read
+        // (which preempts in-flight background tasks if called before didCompleteWithError lands).
+        for _ in 0..<100 {
+            if await server.transportRetryMetrics.streak > 0 { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let transportStreak = await server.transportRetryMetrics.streak
+        XCTAssertGreaterThanOrEqual(
+            transportStreak,
+            1,
+            "Background transport failure must activate the shared transport cooldown before demand runs"
+        )
 
         let data = await server.fetchDemandChunk(6)
 
@@ -4530,7 +4540,12 @@ extension PlaybackStreamCacheTests {
         for _ in 0..<100 where PlaybackStreamCacheURLProtocol.activeRequestCount > 0 {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
-        try await Task.sleep(nanoseconds: 20_000_000)
+        for _ in 0..<100 {
+            if await server.transportRetryMetrics.streak > 0 { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let transportStreak = await server.transportRetryMetrics.streak
+        XCTAssertGreaterThanOrEqual(transportStreak, 1)
 
         let stopStarted = Date()
         await server.stop()

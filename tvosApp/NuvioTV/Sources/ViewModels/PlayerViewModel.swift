@@ -8080,9 +8080,9 @@ class PlayerViewModel: ObservableObject {
         expectedDurationSeconds: Double?,
         isStandalonePlaybackSession: Bool,
         isLiveStream: Bool,
-        isLocalFileURL: Bool = false
+        isLocalFileOnDisk: Bool = false
     ) -> Bool {
-        guard !isStandalonePlaybackSession, !isLocalFileURL, loadedDuration > 0 else { return false }
+        guard !isStandalonePlaybackSession, !isLocalFileOnDisk, loadedDuration > 0 else { return false }
         if let resume = pendingResumeSeconds, resume > loadedDuration + 60 {
             return true
         }
@@ -8093,13 +8093,21 @@ class PlayerViewModel: ObservableObject {
     }
 
     private func loadedStreamLooksLikeReplacement() -> Bool {
-        Self.streamLooksLikeReplacement(
+        let isLocalFileOnDisk: Bool = {
+            guard let raw = activeStreamURL,
+                  let url = URL(string: raw),
+                  url.isFileURL else {
+                return false
+            }
+            return FileManager.default.fileExists(atPath: url.path)
+        }()
+        return Self.streamLooksLikeReplacement(
             loadedDuration: time.duration,
             pendingResumeSeconds: pendingResumeSeconds,
             expectedDurationSeconds: expectedDurationSeconds,
             isStandalonePlaybackSession: isStandalonePlaybackSession,
             isLiveStream: isLiveStream,
-            isLocalFileURL: activeStreamURL.flatMap(URL.init(string:))?.isFileURL == true
+            isLocalFileOnDisk: isLocalFileOnDisk
         )
     }
 
