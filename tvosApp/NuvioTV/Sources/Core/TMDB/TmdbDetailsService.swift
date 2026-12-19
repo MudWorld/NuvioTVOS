@@ -192,7 +192,6 @@ enum TmdbDetailsService {
     ) async -> T {
         if requestContext != nil { return await operation() }
         let store = defaults ?? ProfileSettings.current
-        applyWatchPartyDefaults(store)
         let rawKey = store.string(forKey: SettingsKey.tmdbApiKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let keys = [
@@ -284,8 +283,7 @@ enum TmdbDetailsService {
     static var useMoreLikeThis: Bool { tmdbBoolean(SettingsKey.tmdbUseMoreLikeThis) }
     static var useCollections: Bool { tmdbBoolean(SettingsKey.tmdbUseCollections) }
     static var useHomeEnrichment: Bool {
-        applyWatchPartyDefaults(ProfileSettings.current)
-        return tmdbBoolean(SettingsKey.tmdbApplyToHome, defaultValue: true)
+        tmdbBoolean(SettingsKey.tmdbApplyToHome, defaultValue: true)
     }
 
     /// WatchParty: titles, texts and artwork in the TMDB language (German) on Home and in Search are on by default.

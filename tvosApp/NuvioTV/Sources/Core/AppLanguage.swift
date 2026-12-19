@@ -318,6 +318,9 @@ final class AppLocaleManager: ObservableObject {
         if persist {
             UserDefaults.standard.set(next.tag, forKey: Self.storageKey)
             ProfileSettings.current.set(next.tag, forKey: Self.storageKey)
+            if next == .german || next == .english {
+                TmdbMetadataLanguage.selectAutomatic(in: ProfileSettings.current)
+            }
             if sourceLanguageMode != .both {
                 let defaultMode = SourceLanguageMode.defaultForAppLanguage(next)
                 sourceLanguageMode = defaultMode
@@ -356,8 +359,14 @@ final class AppLocaleManager: ObservableObject {
     /// Re-read from the current profile store (call on profile switch).
     /// Keeps device-local language choice intact if set on this Apple TV.
     func reloadFromProfileStore() {
-        if let local = UserDefaults.standard.string(forKey: Self.storageKey) {
-            setLanguage(AppLanguage.fromStored(local), persist: false, restartApp: false)
+        if let local = UserDefaults.standard.string(forKey: Self.storageKey),
+           !local.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            ProfileSettings.current.set(local, forKey: Self.storageKey)
+            let localLang = AppLanguage.fromStored(local)
+            if localLang == .german || localLang == .english {
+                TmdbMetadataLanguage.selectAutomatic(in: ProfileSettings.current)
+            }
+            setLanguage(localLang, persist: false, restartApp: false)
             return
         }
         let stored = ProfileSettings.current.string(forKey: Self.storageKey)

@@ -3165,11 +3165,13 @@ extension PlayerControlsSettingsTests {
         model.sceneCoordinator.updateContext(context)
         let firstCapture = expectation(description: "Panel begins its playing capture loop")
         let pausedCapture = expectation(description: "Observed engine pause captures one frozen frame")
+        let resumedCapture = expectation(description: "Observed engine resume restarts capture loop")
         let explicitPauseCapture = expectation(description: "Explicit pause captures one frozen frame")
         frameProvider.onCapture = { count in
             if count == 1 { firstCapture.fulfill() }
             if count == 2 { pausedCapture.fulfill() }
-            if count == 3 { explicitPauseCapture.fulfill() }
+            if count == 3 { resumedCapture.fulfill() }
+            if count == 4 { explicitPauseCapture.fulfill() }
         }
         model.sceneCoordinator.openPanel()
         await fulfillment(of: [firstCapture], timeout: 2)
@@ -3196,6 +3198,7 @@ extension PlayerControlsSettingsTests {
         engine.isPlayerPlaying = true
         engine.isTransportPlaying = true
         model.pollForTesting(using: engine)
+        await fulfillment(of: [resumedCapture], timeout: 2)
         XCTAssertEqual(model.status, .playing)
         XCTAssertTrue(scene.isFrameSamplingActive, "The observed resume should restart scene sampling")
 
@@ -3204,7 +3207,8 @@ extension PlayerControlsSettingsTests {
         engine.isPlayerPlaying = false
         engine.isTransportPlaying = false
         model.pollForTesting(using: engine)
-        XCTAssertEqual(frameProvider.captureCount, 3, "Polling must not duplicate the explicit pause capture")
+        await Task.yield()
+        XCTAssertEqual(frameProvider.captureCount, 4, "Polling must not duplicate the explicit pause capture")
         XCTAssertFalse(scene.isFrameSamplingActive)
     }
 

@@ -8079,9 +8079,10 @@ class PlayerViewModel: ObservableObject {
         pendingResumeSeconds: Double?,
         expectedDurationSeconds: Double?,
         isStandalonePlaybackSession: Bool,
-        isLiveStream: Bool
+        isLiveStream: Bool,
+        isLocalFileURL: Bool = false
     ) -> Bool {
-        guard !isStandalonePlaybackSession, loadedDuration > 0 else { return false }
+        guard !isStandalonePlaybackSession, !isLocalFileURL, loadedDuration > 0 else { return false }
         if let resume = pendingResumeSeconds, resume > loadedDuration + 60 {
             return true
         }
@@ -8097,7 +8098,8 @@ class PlayerViewModel: ObservableObject {
             pendingResumeSeconds: pendingResumeSeconds,
             expectedDurationSeconds: expectedDurationSeconds,
             isStandalonePlaybackSession: isStandalonePlaybackSession,
-            isLiveStream: isLiveStream
+            isLiveStream: isLiveStream,
+            isLocalFileURL: activeStreamURL.flatMap(URL.init(string:))?.isFileURL == true
         )
     }
 

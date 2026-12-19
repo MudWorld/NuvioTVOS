@@ -289,6 +289,35 @@ final class AnnouncementServiceTests: XCTestCase {
         XCTAssertEqual(AnnouncementURLProtocolStub.requestCount, 1)
     }
 
+    func testForceDisabledKeepsFeedOffAndNeverFetches() async {
+        defaults.set(true, forKey: AnnouncementService.enabledKey)
+        defaults.set(
+            Self.feedData([Self.item(id: "cached-note")]),
+            forKey: AnnouncementService.cachedFeedKey
+        )
+        AnnouncementURLProtocolStub.handler = { request in
+            XCTFail("Force-disabled announcement service must never fetch \(request.url?.absoluteString ?? "")")
+            return Self.response(for: request, status: 200, data: Self.feedData([]))
+        }
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AnnouncementURLProtocolStub.self]
+        let service = AnnouncementService(
+            defaults: defaults,
+            session: URLSession(configuration: configuration),
+            forceDisabled: true
+        )
+
+        XCTAssertFalse(service.isEnabled)
+        XCTAssertNil(service.firstAvailableAnnouncement)
+
+        service.setEnabled(true)
+        XCTAssertFalse(service.isEnabled)
+        await service.checkIfNeeded()
+        XCTAssertEqual(AnnouncementURLProtocolStub.requestCount, 0)
+        XCTAssertNil(service.firstAvailableAnnouncement)
+    }
+
     private func makeService(now: @escaping () -> Date = Date.init) -> AnnouncementService {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [AnnouncementURLProtocolStub.self]

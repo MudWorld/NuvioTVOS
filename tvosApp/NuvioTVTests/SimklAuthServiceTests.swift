@@ -297,6 +297,7 @@ final class SimklAuthServiceTests: XCTestCase {
             TraktWatchProgressSource.simkl.rawValue,
             forKey: SettingsKey.traktWatchProgressSource
         )
+        RemoteTrackingState.setScrobbleEnabled(true, for: .simkl, in: defaults)
         SimklURLProtocolStub.handler = { request in
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertEqual(request.url?.path, "/scrobble/stop")
@@ -681,6 +682,7 @@ final class SimklAuthServiceTests: XCTestCase {
             TraktWatchProgressSource.simkl.rawValue,
             forKey: SettingsKey.traktWatchProgressSource
         )
+        RemoteTrackingState.setScrobbleEnabled(true, for: .simkl, in: defaults)
         SimklSyncCache.savePlaybacks([], watermark: "stale-watermark", store: defaults)
         XCTAssertEqual(SimklSyncCache.playbackWatermark(in: defaults), "stale-watermark")
 
@@ -716,6 +718,7 @@ final class SimklAuthServiceTests: XCTestCase {
             TraktWatchProgressSource.simkl.rawValue,
             forKey: SettingsKey.traktWatchProgressSource
         )
+        RemoteTrackingState.setScrobbleEnabled(true, for: .simkl, in: defaults)
         SimklSyncCache.savePlaybacks([], watermark: "stale-watermark", store: defaults)
 
         SimklURLProtocolStub.handler = { request in
@@ -809,6 +812,7 @@ final class SimklAuthServiceTests: XCTestCase {
             TraktWatchProgressSource.simkl.rawValue,
             forKey: SettingsKey.traktWatchProgressSource
         )
+        RemoteTrackingState.setScrobbleEnabled(true, for: .simkl, in: defaults)
         var seenIDs: [String: Any]?
         SimklURLProtocolStub.handler = { request in
             let json = try Self.jsonBody(request)
@@ -866,6 +870,7 @@ final class SimklAuthServiceTests: XCTestCase {
             TraktWatchProgressSource.simkl.rawValue,
             forKey: SettingsKey.traktWatchProgressSource
         )
+        RemoteTrackingState.setScrobbleEnabled(true, for: .simkl, in: defaults)
         SimklURLProtocolStub.handler = { request in
             let json = try Self.jsonBody(request)
             let progress = try XCTUnwrap(json["progress"] as? Double)

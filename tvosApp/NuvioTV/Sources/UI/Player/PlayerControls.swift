@@ -1461,6 +1461,7 @@ struct SkipSegmentOverlay: View {
     private static let labelFontSize: CGFloat = 26
     private static let progressHeight: CGFloat = 4
     private static let progressHorizontalPadding: CGFloat = 16
+    private static let progressBottomPadding: CGFloat = 3
 
     private static let unfocusedContainer = Color(red: 28 / 255, green: 28 / 255, blue: 32 / 255).opacity(0.85)
     private static let focusedContainer = Color.white.opacity(0.98)
@@ -1520,6 +1521,7 @@ struct SkipSegmentOverlay: View {
                 .frame(height: Self.progressHeight)
             }
             .padding(.horizontal, Self.progressHorizontalPadding)
+            .padding(.bottom, Self.progressBottomPadding)
         }
         .background(isFocused ? Self.focusedContainer : Self.unfocusedContainer, in: shape)
         .clipShape(shape)
@@ -1558,7 +1560,10 @@ struct SkipSegmentOverlay: View {
     }
 
     private func remainingProgress(at date: Date) -> CGFloat {
-        guard countdown != nil, let deadline = countdownDeadline else { return 0 }
+        guard let seconds = countdown else { return 0 }
+        guard let deadline = countdownDeadline else {
+            return CGFloat(min(1, max(0, Double(seconds) / Self.totalCountdownSeconds)))
+        }
         let remaining = max(0, deadline.timeIntervalSince(date))
         return CGFloat(min(1, remaining / Self.totalCountdownSeconds))
     }

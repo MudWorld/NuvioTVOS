@@ -55,7 +55,7 @@ final class TmdbRequestContextTests: XCTestCase {
 
         let inherited = await TmdbDetailsService.withRequestContext(defaults: defaults) {
             defaults.set("fr-FR", forKey: SettingsKey.tmdbLanguage)
-            defaults.set(true, forKey: SettingsKey.tmdbApplyToHome)
+            defaults.set(false, forKey: SettingsKey.tmdbApplyToHome)
             defaults.set(false, forKey: SettingsKey.tmdbUseBasicInfo)
             return await withTaskGroup(of: Bool.self, returning: Bool.self) { group in
                 for _ in 0..<8 {
@@ -63,7 +63,7 @@ final class TmdbRequestContextTests: XCTestCase {
                         await Task.yield()
                         return TmdbDetailsService.preferredLanguage == "en"
                             && TmdbDetailsService.useBasicInfo
-                            && !TmdbDetailsService.useHomeEnrichment
+                            && TmdbDetailsService.useHomeEnrichment
                     }
                 }
                 var allInherited = true

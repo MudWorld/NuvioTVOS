@@ -62,10 +62,29 @@ final class AuthReauthFlowTests: XCTestCase {
     }
 
     func testTvLoginWebBaseURL() {
+        let store = ServerConfigurationStore()
+        let previous = store.configuration
+        defer {
+            if let previous {
+                store.save(previous)
+            } else {
+                store.clear()
+            }
+        }
+
+        store.clear()
         XCTAssertEqual(AuthConfig.officialTvLoginWebBaseURL, "https://nuvio.tv/tv-login")
         XCTAssertEqual(AuthConfig.officialAPIBaseURL, "https://api.nuvio.tv")
         XCTAssertEqual(AuthConfig.tvLoginWebBaseURL, "https://nuvio.tv/tv-login")
         XCTAssertFalse(AuthConfig.tvLoginWebBaseURL.contains("api.nuvio.tv"))
+
+        store.save(ServerConfiguration(
+            backendURL: "https://sync.mudworld.space",
+            publishableKey: "test-key",
+            capabilities: ServerCapabilities(emailPasswordAuth: true, tvLogin: false),
+            discoveryURL: nil
+        ))
+        XCTAssertEqual(AuthConfig.tvLoginWebBaseURL, "https://sync.mudworld.space/tv-login")
     }
 
     func testTvLoginStartResultSanitizesAPINuvioURL() throws {

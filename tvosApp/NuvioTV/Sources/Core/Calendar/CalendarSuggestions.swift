@@ -170,7 +170,8 @@ struct CalendarSuggestionItem: Identifiable, Hashable, Sendable {
          posterURL: URL?, year: Int?, detail: String? = nil, isAutomaticallyFollowed: Bool = false) {
         self.key = key
         self.kind = kind
-        self.type = type ?? (kind == .series ? "series" : "movie")
+        let trimmedType = type?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.type = (trimmedType?.isEmpty == false ? trimmedType : nil) ?? (kind == .series ? "series" : "movie")
         self.tmdbId = tmdbId
         self.imdbId = imdbId
         self.title = title
